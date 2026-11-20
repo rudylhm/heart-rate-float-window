@@ -57,6 +57,7 @@
 
 ## 六、常见问题
 
+- **编译报错信息是 "25" 或 "25.0.4"**:老版 Gradle(8.13)认不出 JDK 25。本项目已升级 Gradle 9.9.2 + AGP 9.5.2,若仍报错,检查 Studio 设置 → Build, Execution, Deployment → Build Tools → Gradle → **Gradle JVM** 应选 Studio 内置 JBR(JDK 25 可用)
 - **一直「扫描中」**:心率带没戴(休眠不广播)/ 电极太干 / 被码表或其他 App 占用
   (HR50 蓝牙同一时间只能连一台设备,先断开别的那台)
 - **读到 0 或异常值**:电极不湿润,把两个电极带沾湿重新戴

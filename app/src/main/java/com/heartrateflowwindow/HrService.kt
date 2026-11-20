@@ -58,9 +58,9 @@ class HrService : Service() {
             publish(forceNotification = true)
         }
         ble = HrBleClient(this, object : HrBleClient.Listener {
-            override fun onConnectionStateChanged(state: ConnState, name: String?) {
+            override fun onConnectionStateChanged(state: ConnState, deviceName: String?) {
                 connState = state
-                if (name != null) deviceName = name
+                if (deviceName != null) this@HrService.deviceName = deviceName
                 publish()
             }
 
