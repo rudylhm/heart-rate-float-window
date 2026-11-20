@@ -38,6 +38,8 @@ class HrService : Service() {
     private var latestBpm: Int? = null
     private var lastBeatAt = 0L
     private var lastNotifAt = 0L
+    private var lastNotifTitle: String? = null
+    private var lastNotifText: String? = null
 
     /** 每秒跑一次:把最新状态推给浮窗/主界面/通知,并做“5 秒无读数 → --”的判定 */
     private val tick = object : Runnable {
@@ -59,12 +61,14 @@ class HrService : Service() {
         }
         ble = HrBleClient(this, object : HrBleClient.Listener {
             override fun onConnectionStateChanged(state: ConnState, deviceName: String?) {
+                if (!running) return // 服务已停:丢弃迟到回调,防止复活通知/污染状态
                 connState = state
                 if (deviceName != null) this@HrService.deviceName = deviceName
                 publish()
             }
 
             override fun onHeartRate(bpm: Int) {
+                if (!running) return
                 stats.add(bpm)
                 latestBpm = bpm
                 lastBeatAt = SystemClock.elapsedRealtime()
@@ -104,6 +108,8 @@ class HrService : Service() {
 
     private fun shutdown() {
         running = false
+        lastNotifTitle = null
+        lastNotifText = null
         handler.removeCallbacks(tick)
         ble.stop()
         overlay.hide()
@@ -116,6 +122,7 @@ class HrService : Service() {
 
     /** 汇总最新状态,推给 主界面(Repository)/ 浮窗 / 通知 */
     private fun publish(forceNotification: Boolean = false) {
+        if (!running) return
         val now = SystemClock.elapsedRealtime()
         val bpm = latestBpm?.takeIf { connState == ConnState.CONNECTED && now - lastBeatAt <= NO_SIGNAL_MS }
         val zone = bpm?.let { HrZones.zoneFor(it, prefs.maxHr) }
@@ -134,7 +141,13 @@ class HrService : Service() {
         overlay.update(state)
         if (forceNotification || now - lastNotifAt >= 900) {
             lastNotifAt = now
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(state))
+            val title = notifTitle(state)
+            val text = notifText(state)
+            if (title != lastNotifTitle || text != lastNotifText) { // 内容没变就不刷,空闲时省电
+                lastNotifTitle = title
+                lastNotifText = text
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(state))
+            }
         }
     }
 
@@ -171,12 +184,8 @@ class HrService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val title = when {
-            s.bpm != null -> "${s.bpm} bpm · ${s.zoneName}"
-            s.hasData -> "统计中 · ${connLabel(s.connection)}"
-            else -> connLabel(s.connection)
-        }
-        val text = "平均 ${fmt(s.avg, s.hasData)} · 最高 ${fmt(s.maxV, s.hasData)} · 最低 ${fmt(s.minV, s.hasData)}"
+        val title = notifTitle(s)
+        val text = notifText(s)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_heart)
             .setContentTitle(title)
@@ -189,6 +198,15 @@ class HrService : Service() {
     }
 
     private fun fmt(v: Int, has: Boolean) = if (has) v.toString() else "--"
+
+    private fun notifTitle(s: HrRepository.UiState) = when {
+        s.bpm != null -> "${s.bpm} bpm · ${s.zoneName}"
+        s.hasData -> "统计中 · ${connLabel(s.connection)}"
+        else -> connLabel(s.connection)
+    }
+
+    private fun notifText(s: HrRepository.UiState) =
+        "平均 ${fmt(s.avg, s.hasData)} · 最高 ${fmt(s.maxV, s.hasData)} · 最低 ${fmt(s.minV, s.hasData)}"
 
     companion object {
         private const val CHANNEL_ID = "hr_status"

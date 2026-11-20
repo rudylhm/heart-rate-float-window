@@ -21,6 +21,7 @@ import com.heartrateflowwindow.ConnState
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 标准 BLE 心率服务客户端(HR50 走标准 0x180D/0x2A37,无需配对绑定):
@@ -42,9 +43,9 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
         fun onDeviceBound(address: String, name: String)
     }
 
-    var targetAddress: String? = null
-    private var displayName: String? = null
-    private var reconnectAttempts = 0
+    @Volatile var targetAddress: String? = null
+    @Volatile private var displayName: String? = null
+    private val reconnectAttempts = AtomicInteger(0)
     private val rejected: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val stopped = AtomicBoolean(true)
 
@@ -56,7 +57,7 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
 
     fun start() {
         stopped.set(false)
-        reconnectAttempts = 0
+        reconnectAttempts.set(0)
         beginScan()
     }
 
@@ -108,12 +109,13 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             if (stopped.get() || !scanning) return
             val addr = result.device.address
-            if (addr in rejected) return
             val name = result.device.name ?: result.scanRecord?.deviceName
             val hasHrService = result.scanRecord?.serviceUuids?.any { it.uuid == HR_SERVICE } == true
             val target = targetAddress
             val match = when {
+                // 绑定设备不受 rejected 影响:服务发现偶发异常不应把已绑定的心率带永久拉黑
                 target != null -> addr == target
+                addr in rejected -> false
                 hasHrService -> true
                 name != null && name.uppercase().contains("HR") -> true
                 else -> false
@@ -152,8 +154,8 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
 
     private fun scheduleReconnect() {
         if (stopped.get()) return
-        val delay = (5_000L * (reconnectAttempts + 1)).coerceAtMost(30_000L)
-        reconnectAttempts++
+        val n = reconnectAttempts.incrementAndGet()
+        val delay = (5_000L * n).coerceAtMost(30_000L)
         notifyState(ConnState.RECONNECTING, displayName)
         handler.postDelayed({ if (!stopped.get()) { stopScan(); beginScan() } }, delay)
     }
@@ -164,9 +166,11 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (g !== gatt) return // 过期连接的迟到事件:丢弃,防止误关新连接
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    try { g.discoverServices() } catch (e: Exception) { scheduleReconnect() }
+                    val ok = try { g.discoverServices() } catch (_: Exception) { false }
+                    if (!ok) scheduleReconnect()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     closeGatt()
@@ -176,6 +180,7 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 g.disconnect()
                 return
@@ -196,9 +201,9 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            if (descriptor.uuid != CCC_DESCRIPTOR) return
+            if (g !== gatt || descriptor.uuid != CCC_DESCRIPTOR) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
-                reconnectAttempts = 0
+                reconnectAttempts.set(0)
                 rejected.clear()
                 targetAddress = g.device.address
                 val name = g.device.name ?: g.device.address
@@ -210,6 +215,7 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            if (g !== gatt) return
             if (characteristic.uuid == HR_MEASUREMENT) {
                 parseBpm(value)?.let { bpm -> handler.post { listener.onHeartRate(bpm) } }
             }

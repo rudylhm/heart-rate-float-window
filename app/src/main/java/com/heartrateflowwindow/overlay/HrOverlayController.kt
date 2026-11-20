@@ -80,18 +80,25 @@ class HrOverlayController(
             params.y = dp(48) // 先占位,布局完成后挪到右上角
         }
         attachDrag(v)
-        wm.addView(v, params)
+        try {
+            wm.addView(v, params)
+        } catch (e: Exception) {
+            root = null // 悬浮窗权限被中途收回等极端情况:放弃显示,不崩
+            return
+        }
         shown = true
-        if (!prefs.hasOverlayPos) {
-            v.post { // 布局完成后按实际宽度贴到屏幕右上角并记住
-                val b = wm.currentWindowMetrics.bounds
+        v.post { // 布局完成后:默认位置贴右上角;恢复的位置 clamp 进当前屏幕(防旋转/分辨率变化后落屏外)
+            val b = wm.currentWindowMetrics.bounds
+            if (!prefs.hasOverlayPos) {
                 params.x = b.width() - v.width - dp(12)
                 params.y = dp(48)
-                try {
-                    wm.updateViewLayout(v, params)
-                    prefs.saveOverlayPos(params.x, params.y)
-                } catch (_: Exception) {}
             }
+            params.x = params.x.coerceIn(0, (b.width() - v.width).coerceAtLeast(0))
+            params.y = params.y.coerceIn(0, (b.height() - v.height).coerceAtLeast(0))
+            try {
+                wm.updateViewLayout(v, params)
+                prefs.saveOverlayPos(params.x, params.y)
+            } catch (_: Exception) {}
         }
     }
 
