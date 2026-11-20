@@ -1,0 +1,212 @@
+package com.heartrateflowwindow
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.heartrateflowwindow.ble.HrBleClient
+import com.heartrateflowwindow.overlay.HrOverlayController
+import com.heartrateflowwindow.stats.SessionStats
+import com.heartrateflowwindow.util.Prefs
+import com.heartrateflowwindow.zones.HrZones
+
+/**
+ * 前台服务:持有 BLE 连接、统计、浮窗、常驻通知(实时心率 + 重置按钮)。
+ * 打开即记录,只有“重置”能清统计;“断开并退出”由主界面按钮触发。
+ */
+class HrService : Service() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var prefs: Prefs
+    private lateinit var ble: HrBleClient
+    private lateinit var overlay: HrOverlayController
+    private val stats = SessionStats()
+
+    private var running = false
+    private var connState = ConnState.IDLE
+    private var deviceName: String? = null
+    private var latestBpm: Int? = null
+    private var lastBeatAt = 0L
+    private var lastNotifAt = 0L
+
+    /** 每秒跑一次:把最新状态推给浮窗/主界面/通知,并做“5 秒无读数 → --”的判定 */
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!running) return
+            publish()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        overlay = HrOverlayController(this, prefs) {
+            stats.reset()
+            publish(forceNotification = true)
+        }
+        ble = HrBleClient(this, object : HrBleClient.Listener {
+            override fun onConnectionStateChanged(state: ConnState, name: String?) {
+                connState = state
+                if (name != null) deviceName = name
+                publish()
+            }
+
+            override fun onHeartRate(bpm: Int) {
+                stats.add(bpm)
+                latestBpm = bpm
+                lastBeatAt = SystemClock.elapsedRealtime()
+                publish()
+            }
+
+            override fun onDeviceBound(address: String, name: String) {
+                prefs.deviceAddress = address
+                prefs.deviceName = name
+                deviceName = name
+            }
+        })
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 通知的“重置”用 getForegroundService 过来:先把前台通知立起来再处理动作
+        ensureForeground()
+        when (intent?.action ?: ACTION_START) {
+            ACTION_START -> if (!running) {
+                running = true
+                overlay.show()
+                ble.targetAddress = prefs.deviceAddress
+                ble.start()
+                handler.postDelayed(tick, 1000)
+            }
+            ACTION_RESET -> if (running) {
+                stats.reset()
+                publish(forceNotification = true)
+            } else {
+                shutdown() // 服务没在跑却收到重置:不要留下僵尸前台通知
+            }
+            ACTION_STOP -> shutdown()
+        }
+        return START_STICKY // 被系统回收后自动重启继续记录(强停除外)
+    }
+
+    private fun shutdown() {
+        running = false
+        handler.removeCallbacks(tick)
+        ble.stop()
+        overlay.hide()
+        latestBpm = null
+        connState = ConnState.IDLE
+        HrRepository.state.value = HrRepository.UiState()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    /** 汇总最新状态,推给 主界面(Repository)/ 浮窗 / 通知 */
+    private fun publish(forceNotification: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val bpm = latestBpm?.takeIf { connState == ConnState.CONNECTED && now - lastBeatAt <= NO_SIGNAL_MS }
+        val zone = bpm?.let { HrZones.zoneFor(it, prefs.maxHr) }
+        val state = HrRepository.UiState(
+            connection = connState,
+            deviceName = deviceName ?: prefs.deviceName,
+            bpm = bpm,
+            zoneName = zone?.name,
+            zoneColor = zone?.color ?: 0xFF9E9E9E.toInt(),
+            avg = stats.avg,
+            maxV = stats.max,
+            minV = stats.min,
+            hasData = stats.hasData,
+        )
+        HrRepository.state.value = state
+        overlay.update(state)
+        if (forceNotification || now - lastNotifAt >= 900) {
+            lastNotifAt = now
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(state))
+        }
+    }
+
+    // ---------- 通知 ----------
+
+    private fun createChannel() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "心率状态", NotificationManager.IMPORTANCE_LOW) // LOW:静默
+        )
+    }
+
+    private fun ensureForeground() {
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(HrRepository.state.value),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            )
+        } catch (e: Exception) {
+            stopSelf() // 极端情况(权限被中途收回):宁可退出也不崩
+        }
+    }
+
+    private fun buildNotification(s: HrRepository.UiState): Notification {
+        val resetPI = PendingIntent.getForegroundService(
+            this, 1,
+            Intent(this, HrService::class.java).setAction(ACTION_RESET),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val openPI = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val title = when {
+            s.bpm != null -> "${s.bpm} bpm · ${s.zoneName}"
+            s.hasData -> "统计中 · ${connLabel(s.connection)}"
+            else -> connLabel(s.connection)
+        }
+        val text = "平均 ${fmt(s.avg, s.hasData)} · 最高 ${fmt(s.maxV, s.hasData)} · 最低 ${fmt(s.minV, s.hasData)}"
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_heart)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openPI)
+            .addAction(0, "重置统计", resetPI)
+            .build()
+    }
+
+    private fun fmt(v: Int, has: Boolean) = if (has) v.toString() else "--"
+
+    companion object {
+        private const val CHANNEL_ID = "hr_status"
+        private const val NOTIFICATION_ID = 1001
+        private const val NO_SIGNAL_MS = 5000L
+
+        const val ACTION_START = "com.heartrateflowwindow.action.START"
+        const val ACTION_RESET = "com.heartrateflowwindow.action.RESET"
+        const val ACTION_STOP = "com.heartrateflowwindow.action.STOP"
+
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(
+                context, Intent(context, HrService::class.java).setAction(ACTION_START)
+            )
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, HrService::class.java).setAction(ACTION_STOP))
+        }
+    }
+}

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">心率浮窗</string>
+
+    <!-- 主界面 -->
+    <string name="section_status">状态</string>
+    <string name="section_settings">设置</string>
+    <string name="section_tips">提示</string>
+    <string name="btn_start">连接并开始</string>
+    <string name="btn_stop">断开并退出</string>
+    <string name="btn_reset">重置统计</string>
+    <string name="label_max_hr">最大心率(bpm)</string>
+    <string name="label_max_hr_hint">默认按 220−年龄(39)=181 计算,可自行修改;心率变色按此划分区间</string>
+    <string name="label_opacity">浮窗不透明度</string>
+
+    <!-- 连接状态 -->
+    <string name="st_idle">未运行</string>
+    <string name="st_scanning">扫描心率带中…</string>
+    <string name="st_connecting">连接中…</string>
+    <string name="st_connected">已连接</string>
+    <string name="st_reconnecting">重连中…</string>
+
+    <!-- 统计/设备 -->
+    <string name="stats_line">平均 %1$s · 最高 %2$s · 最低 %3$s(bpm)</string>
+    <string name="device_line">设备:%1$s</string>
+    <string name="device_none">未绑定(首次将自动搜索 HR50)</string>
+    <string name="stat_avg">平均</string>
+    <string name="stat_max">最高</string>
+    <string name="stat_min">最低</string>
+
+    <!-- 提示文案 -->
+    <string name="tip_no_overlay">需要“显示在其他应用上层”权限才能显示浮窗</string>
+    <string name="tip_no_perms">需要蓝牙和通知权限才能工作</string>
+    <string name="tip_no_bt">请开启手机蓝牙</string>
+    <string name="tip_stopped">已断开并退出</string>
+    <string name="tips_body">1. 首次使用:戴上心率带(电极沾湿),点“连接并开始”,之后每次打开 App 会自动连上它\n\n2. 心率带同一时间只能连一台设备:一直“扫描中”请检查它是否被码表/其他 App 占用,或未佩戴(摘下会休眠)\n\n3. 浮窗:点按展开/收起,按住拖动到任意位置(自动记住);点“重置统计”清零平均/最高/最低\n\n4. 保活建议(看视频时不断连):系统设置 → 应用 → 心率浮窗 → 电池 → 不受限制,并允许自启动\n\n5. 退出:点本页“断开并退出”;若界面异常,可到系统设置强制停止</string>
+</resources>
