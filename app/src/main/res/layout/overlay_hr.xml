@@ -143,5 +143,15 @@
             android:minHeight="36dp"
             android:textSize="13sp"
             android:text="@string/btn_reset" />
+
+        <Button
+            android:id="@+id/exitBtn"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:minHeight="36dp"
+            android:textSize="13sp"
+            android:text="@string/btn_exit" />
     </LinearLayout>
 </FrameLayout>

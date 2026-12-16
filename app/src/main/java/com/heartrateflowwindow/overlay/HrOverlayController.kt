@@ -29,6 +29,7 @@ class HrOverlayController(
     private val context: Context,
     private val prefs: Prefs,
     private val onReset: () -> Unit,
+    private val onExit: () -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var root: View? = null
@@ -63,6 +64,7 @@ class HrOverlayController(
         maxText = v.findViewById(R.id.maxText)
         minText = v.findViewById(R.id.minText)
         v.findViewById<Button>(R.id.resetBtn).setOnClickListener { onReset() }
+        v.findViewById<Button>(R.id.exitBtn).setOnClickListener { onExit() }
 
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,

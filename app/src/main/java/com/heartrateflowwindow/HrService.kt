@@ -55,10 +55,15 @@ class HrService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        overlay = HrOverlayController(this, prefs) {
-            stats.reset()
-            publish(forceNotification = true)
-        }
+        overlay = HrOverlayController(
+            context = this,
+            prefs = prefs,
+            onReset = {
+                stats.reset()
+                publish(forceNotification = true)
+            },
+            onExit = { shutdown() }, // 浮窗上的退出按钮:关浮窗、断连、撤通知、停服务
+        )
         ble = HrBleClient(this, object : HrBleClient.Listener {
             override fun onConnectionStateChanged(state: ConnState, deviceName: String?) {
                 if (!running) return // 服务已停:丢弃迟到回调,防止复活通知/污染状态
