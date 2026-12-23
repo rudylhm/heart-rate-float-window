@@ -27,24 +27,18 @@ object HrRepository {
         val minV: Int = 0,
         val hasData: Boolean = false,
     ) {
-        /** 浮窗看到的状态:color 已经是在黑底上该用的那个 */
-        fun toOverlayState() = OverlayState(
-            connection = connection,
-            bpm = bpm,
-            color = HrZones.colorOnDarkSurface(zone),
-            zoneName = zone?.name,
-            avg = avg,
-            maxV = maxV,
-            minV = minV,
-            hasData = hasData,
-        )
+        init {
+            // 有读数就一定有区,没有读数就一定没有区。否则会出现“有读数却是灰色”、或通知里冒出 "70 bpm · null"
+            require((bpm == null) == (zone == null)) { "bpm 与 zone 必须同时有或同时没有:bpm=$bpm zone=$zone" }
+        }
     }
 
     /**
-     * 浮窗只认这个:里面只有它自己要的字段,颜色是**在黑底上该用的那个**(由 [UiState.toOverlayState] 算好)。
-     * 它拿不到“跟主题走”的那份颜色,所以不可能误用 —— 之前的高危问题就是浮窗用错了颜色字段。
+     * 浮窗只认这个:里面只有它自己要的字段,颜色是**在黑底上该用的那个**。
+     * 构造器是私有的,只能由 [of] 从共享状态算出来 —— 别的代码没法自己拼一个,也就没法把跟主题走的颜色塞进来
+     * (之前的高危问题就是浮窗用错了颜色)。故意不用 data class:它的 copy() 会绕开私有的构造器。
      */
-    data class OverlayState(
+    class OverlayState private constructor(
         val connection: ConnState,
         val bpm: Int?,
         val color: Int,
@@ -53,7 +47,21 @@ object HrRepository {
         val maxV: Int,
         val minV: Int,
         val hasData: Boolean,
-    )
+    ) {
+        companion object {
+            /** 浮窗看到的状态;颜色永远走 [HrZones.colorOnDarkSurface] */
+            fun of(s: UiState) = OverlayState(
+                connection = s.connection,
+                bpm = s.bpm,
+                color = HrZones.colorOnDarkSurface(s.zone),
+                zoneName = s.zone?.name,
+                avg = s.avg,
+                maxV = s.maxV,
+                minV = s.minV,
+                hasData = s.hasData,
+            )
+        }
+    }
 
     val state = MutableStateFlow(UiState())
 }

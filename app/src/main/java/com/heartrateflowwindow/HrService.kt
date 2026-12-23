@@ -196,7 +196,7 @@ class HrService : Service() {
             hasData = stats.hasData,
         )
         HrRepository.state.value = state
-        overlay.update(state.toOverlayState()) // 浮窗只拿到“在黑底上该用的颜色”
+        overlay.update(HrRepository.OverlayState.of(state)) // 浮窗只拿到“在黑底上该用的颜色”
         if (forceNotification || now - lastNotifAt >= 900) {
             lastNotifAt = now
             val title = notifTitle(state)
