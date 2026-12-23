@@ -1,13 +1,17 @@
 package com.heartrateflowwindow.history
 
 /**
- * 30 秒窗口采样器:把心率带的高频读数聚合成"每 30 秒一个平均心率"。
+ * 30 秒窗口采样器:把心率带的高频读数聚合成“每 30 秒一个平均心率”。
  *
  * 规则:
- * - 窗口从**连接成功那一刻**起切分:[t0, t0+30)、[t0+30, t0+60)…
- * - 窗口值 = 该窗口内**所有读数的平均**;窗口内至少 1 条读数才作数,否则丢弃(不留痕)。
- * - 读数按**到达时间**落到所属窗口,结算滞后也不会归错窗。
- * - 断开连接时,**已经走完但还没结算**的窗口先结算掉,只有末尾那个没满 30 秒的窗口直接丢弃。
+ * - 窗口按**绝对时间**对齐:每分钟的 :00 和 :30 是边界,和什么时候连上无关。
+ *   一个窗口覆盖 [ts, ts + 30 秒),ts 就是落库的时间戳。
+ * - 窗口值 = 该窗口内**所有读数的平均**;窗口内一条读数都没有就不记录。
+ * - 短暂断连不打断记录:断开再连上,只要这个窗口里收到过读数,照常记录
+ *   (断得久的那几个窗口里没有读数,自然跳过)。重连前后的窗口也因此永远是对齐的,
+ *   不会把一段连续的心率切碎。
+ * - 窗口走完才结算。「断开并退出」时已经走完的窗口保留,还没走完的那个丢弃 ——
+ *   它没写进库,下次连接若落在同一个窗口里,也不会互相覆盖。
  *
  * 纯逻辑(只用时间戳),可在 JVM 单元测试里跑。**非线程安全**,只在主线程调用。
  */
@@ -20,65 +24,49 @@ class HrSampleCollector(
         require(windowMs > 0) { "windowMs 必须为正数" }
     }
 
-    private var originMs = -1L
-    private var windowStartMs = 0L
+    /** 手上这个还没结算的窗口的起点;[NO_WINDOW] = 手上没有 */
+    private var windowStartMs = NO_WINDOW
     private var sum = 0L
     private var count = 0
 
-    val isRunning: Boolean get() = originMs >= 0
+    /** 已经结算过的窗口里最晚的那个 */
+    private var lastFlushedMs = NO_WINDOW
 
-    /** 连接成功:从此刻开始切窗口 */
-    fun start(nowMs: Long) {
-        originMs = nowMs
-        windowStartMs = nowMs
-        sum = 0
-        count = 0
-    }
-
-    /**
-     * 断开:先把**已经走完**的窗口结算掉(别白白丢掉),末尾没满一个窗口的直接丢弃。
-     */
-    fun stop(nowMs: Long) {
-        if (originMs >= 0) {
-            while (nowMs - windowStartMs >= windowMs) {
-                emit()
-                windowStartMs += windowMs
-            }
-        }
-        originMs = -1L
-        sum = 0
-        count = 0
-    }
-
-    /** 收到一条心率读数 */
+    /** 收到一条心率读数:按到达时刻落到所属窗口 */
     fun addReading(nowMs: Long, bpm: Int) {
-        if (originMs < 0) return
-        val elapsed = nowMs - originMs
-        if (elapsed < 0) return // 时钟被校回:丢弃
-        if (nowMs < windowStartMs) return // 迟到读数:所属窗口已经结算过,丢弃
-        // 该读数所属窗口的起点
-        val curStart = originMs + (elapsed / windowMs) * windowMs
-        // 先把已经结束、还没结算的窗口落下来
-        while (windowStartMs < curStart) {
-            emit()
-            windowStartMs += windowMs
+        val curStart = nowMs / windowMs * windowMs
+        if (curStart <= lastFlushedMs) return // 系统时钟被校回到已经结算过的窗口:丢弃,免得覆盖已落库的记录
+        if (curStart != windowStartMs) {
+            // 换窗口了(也可能是时钟被校回到更早的窗口):先把手上那个落下来
+            flush()
+            windowStartMs = curStart
         }
         sum += bpm
         count++
     }
 
-    /** 周期调用(如每秒一次):把已经结束但还没结算的窗口落下来,避免最后一段丢失 */
+    /** 周期调用(如每秒一次):把已经走完的窗口落下来 */
     fun tick(nowMs: Long) {
-        if (originMs < 0) return
-        while (nowMs - windowStartMs >= windowMs) {
-            emit()
-            windowStartMs += windowMs
-        }
+        if (windowStartMs != NO_WINDOW && nowMs - windowStartMs >= windowMs) flush()
     }
 
-    private fun emit() {
-        if (count > 0) onSample(windowStartMs, (sum / count).toInt())
+    /** 停止记录:已经走完的窗口落下来,还没走完的那个丢弃 */
+    fun stop(nowMs: Long) {
+        tick(nowMs)
+        windowStartMs = NO_WINDOW
         sum = 0
         count = 0
+    }
+
+    private fun flush() {
+        if (windowStartMs == NO_WINDOW) return
+        if (count > 0) onSample(windowStartMs, (sum / count).toInt())
+        lastFlushedMs = maxOf(lastFlushedMs, windowStartMs)
+        sum = 0
+        count = 0
+    }
+
+    private companion object {
+        val NO_WINDOW = Long.MIN_VALUE
     }
 }

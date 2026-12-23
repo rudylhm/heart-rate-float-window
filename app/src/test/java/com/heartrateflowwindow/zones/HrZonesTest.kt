@@ -1,0 +1,31 @@
+package com.heartrateflowwindow.zones
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+/** 心率分区测试(纯 JVM) */
+class HrZonesTest {
+
+    private val maxHr = 181
+
+    @Test
+    fun `按最大心率的百分比分区,边界含下限`() {
+        fun zone(bpm: Int) = HrZones.zoneFor(bpm, maxHr).name
+        assertEquals("热身", zone(60))   // 33%
+        assertEquals("热身", zone(108))  // 59.7%
+        assertEquals("燃脂", zone(109))  // 60.2%
+        assertEquals("有氧", zone(127))  // 70.2%
+        assertEquals("无氧", zone(145))  // 80.1%
+        assertEquals("极限", zone(163))  // 90.1%
+        assertEquals("极限", zone(200))
+    }
+
+    @Test
+    fun `有读数时每个区的颜色都不是灰色`() {
+        // 灰色只表示“没有读数”;静息心率的数字必须一眼能看出和“--”不一样
+        val colors = listOf(60, 109, 127, 145, 163).map { HrZones.zoneFor(it, maxHr).color }
+        assertFalse(colors.contains(HrZones.NO_READING_COLOR))
+        assertEquals(5, colors.toSet().size) // 五个区颜色互不相同
+    }
+}

@@ -282,8 +282,8 @@ class HrRangeAnalyzerTest {
     }
 
     @Test
-    fun `跨两次连接的活动时长与显示的起止时刻对得上`() {
-        // 第一次连接的窗口起点都带 .900 秒,重连后都带 .100 秒
+    fun `活动时长与显示的起止时刻对得上(重连后毫秒更小)`() {
+        // 两次连接的窗口起点分别带 .900 秒和 .100 秒
         val a = base + 900L
         val b = base + 90_100L
         val s = seq(a to 130, a + step to 140, b to 135, b + step to 145)
@@ -296,10 +296,21 @@ class HrRangeAnalyzerTest {
     }
 
     @Test
+    fun `活动时长与显示的起止时刻对得上(重连后毫秒更大)`() {
+        // 镜像用例:分别带 .100 秒和 .900 秒。把差值向上取整会多算成 151 秒
+        val a = base + 100L
+        val b = base + 90_900L
+        val s = seq(a to 130, a + step to 140, b to 135, b + step to 145)
+        val e = HrRangeAnalyzer.buildEvents(s, 125, threeMin)[0]
+        assertEquals(a, e.startMs)
+        assertEquals(b + step + 30_000L, e.endMs)
+        assertEquals(150_000L, e.durationMs)
+    }
+
+    @Test
     fun `采集器的输出可以直接喂给分析器`() {
         val samples = mutableListOf<HrSample>()
         val c = HrSampleCollector { ts, bpm -> samples.add(HrSample(ts, bpm)) }
-        c.start(base)
         for (i in 0 until 5) c.addReading(base + i * 30_000L + 1_000, 130)
         c.tick(base + 5 * 30_000L)
 
@@ -310,5 +321,22 @@ class HrRangeAnalyzerTest {
         assertEquals(base, events[0].startMs)
         assertEquals(base + 5 * 30_000L, events[0].endMs)
         assertEquals(130, events[0].avgBpm)
+    }
+
+    @Test
+    fun `短暂断连不会把一次活动切碎`() {
+        // 第 1 格只有前 9 秒有读数,随后断开 13 秒;重连后一直有读数
+        val samples = mutableListOf<HrSample>()
+        val c = HrSampleCollector { ts, bpm -> samples.add(HrSample(ts, bpm)) }
+        for (ms in listOf(1_000L, 5_000L, 9_000L)) c.addReading(base + ms, 130)
+        for (ms in 22_000L..149_000L step 3_000L) c.addReading(base + ms, 135)
+        c.tick(base + 5 * 30_000L)
+
+        val events = HrRangeAnalyzer.buildEvents(samples.asSequence(), 125, threeMin)
+        assertEquals(1, events.size)
+        assertEquals(5, events[0].sampleCount) // 5 格连成一格不漏
+        assertEquals(1, events[0].segments.size) // 没有因为断连被切成两段
+        assertEquals(base, events[0].startMs)
+        assertEquals(base + 5 * 30_000L, events[0].endMs)
     }
 }

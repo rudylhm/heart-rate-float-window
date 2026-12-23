@@ -41,6 +41,9 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
 
         /** 首次成功订阅到心率服务时回调,用于记住这台设备 */
         fun onDeviceBound(address: String, name: String)
+
+        /** 读到了设备电量(0~100)。设备不提供标准电池服务时不会被调用 */
+        fun onBatteryLevel(percent: Int)
     }
 
     @Volatile var targetAddress: String? = null
@@ -209,6 +212,7 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
                 val name = g.device.name ?: g.device.address
                 handler.post { listener.onDeviceBound(g.device.address, name) }
                 notifyState(ConnState.CONNECTED, name)
+                readBattery(g) // 订阅完成后读一次电量;设备不提供就算了
             } else {
                 g.disconnect()
             }
@@ -219,6 +223,28 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
             if (characteristic.uuid == HR_MEASUREMENT) {
                 parseBpm(value)?.let { bpm -> handler.post { listener.onHeartRate(bpm) } }
             }
+        }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            if (g !== gatt || characteristic.uuid != BATTERY_LEVEL) return
+            val level = if (status == BluetoothGatt.GATT_SUCCESS && value.isNotEmpty()) (value[0].toInt() and 0xFF) else -1
+            if (level in 0..100) handler.post { listener.onBatteryLevel(level) }
+        }
+    }
+
+    // ---------- 电量(标准电池服务 0x180F / Battery Level 0x2A19,一个字节,0~100) ----------
+
+    @Suppress("DEPRECATION") // 读特征值目前只有这一个重载(API 33 起标记为过时,但没有替代的重载)
+    private fun readBattery(g: BluetoothGatt) {
+        val ch = try {
+            g.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_LEVEL)
+        } catch (e: Exception) {
+            null
+        } ?: return
+        try {
+            g.readCharacteristic(ch)
+        } catch (e: Exception) {
+            Log.w(TAG, "readCharacteristic(battery) failed", e)
         }
     }
 
@@ -241,6 +267,8 @@ class HrBleClient(private val context: Context, private val listener: Listener) 
         private const val TAG = "HrBleClient"
         val HR_SERVICE: UUID = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
         val HR_MEASUREMENT: UUID = UUID.fromString("00002a37-0000-1000-8000-00805f9b34fb")
+        private val BATTERY_SERVICE: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        private val BATTERY_LEVEL: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         private val CCC_DESCRIPTOR: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 /**
  * 前台服务:持有 BLE 连接、统计、浮窗、常驻通知(实时心率 + 重置按钮)、心率历史记录。
  * 打开即记录,只有“重置实时”能清实时统计(不影响历史记录);“断开并退出”由主界面按钮触发。
+ * 心率带的电量在每次连上后读一次(设备不支持的话就没有)。
  */
 class HrService : Service() {
 
@@ -51,6 +52,7 @@ class HrService : Service() {
 
     /**
      * 30 秒窗口采样器:把高频读数聚合成“每 30 秒一个平均心率”后落库。
+     * 窗口按绝对时间对齐,所以连接断开、重连都不用动它 —— 短暂断连不打断记录。
      * 写库失败(磁盘满/库损坏)只记日志,不能让它把整个 App 带崩。
      */
     private val collector = HrSampleCollector { ts, bpm ->
@@ -72,6 +74,9 @@ class HrService : Service() {
     private var deviceName: String? = null
     private var latestBpm: Int? = null
     private var lastBeatAt = 0L
+
+    /** 心率带最后一次读到的电量(%);null = 这台设备不提供电量、或者还没读到 */
+    private var batteryPercent: Int? = null
     private var lastNotifAt = 0L
     private var lastNotifTitle: String? = null
     private var lastNotifText: String? = null
@@ -106,9 +111,7 @@ class HrService : Service() {
                 if (!running) return // 服务已停:丢弃迟到回调,防止复活通知/污染状态
                 connState = state
                 if (deviceName != null) this@HrService.deviceName = deviceName
-                // 只有连上才记录;断开则结算已走完的窗口、丢弃末尾未满的那个
-                if (state == ConnState.CONNECTED) collector.start(System.currentTimeMillis())
-                else collector.stop(System.currentTimeMillis())
+                // 这里不碰采样器:窗口按绝对时间对齐,断连重连不打断记录;只有停止服务时才结算收尾
                 publish()
             }
 
@@ -118,6 +121,13 @@ class HrService : Service() {
                 latestBpm = bpm
                 lastBeatAt = SystemClock.elapsedRealtime()
                 collector.addReading(System.currentTimeMillis(), bpm)
+                publish()
+            }
+
+            override fun onBatteryLevel(percent: Int) {
+                if (!running) return
+                batteryPercent = percent
+                Log.i(TAG, "心率机电量 $percent%")
                 publish()
             }
 
@@ -157,10 +167,11 @@ class HrService : Service() {
         lastNotifTitle = null
         lastNotifText = null
         handler.removeCallbacks(tick)
-        collector.stop(System.currentTimeMillis())
+        collector.stop(System.currentTimeMillis()) // 已经走完的窗口落库,还没走完的那个丢弃
         ble.stop()
         overlay.hide()
         latestBpm = null
+        batteryPercent = null
         connState = ConnState.IDLE
         HrRepository.state.value = HrRepository.UiState()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -176,9 +187,10 @@ class HrService : Service() {
         val state = HrRepository.UiState(
             connection = connState,
             deviceName = deviceName ?: prefs.deviceName,
+            battery = batteryPercent,
             bpm = bpm,
             zoneName = zone?.name,
-            zoneColor = zone?.color ?: 0xFF9E9E9E.toInt(),
+            zoneColor = zone?.color ?: HrZones.NO_READING_COLOR,
             avg = stats.avg,
             maxV = stats.max,
             minV = stats.min,

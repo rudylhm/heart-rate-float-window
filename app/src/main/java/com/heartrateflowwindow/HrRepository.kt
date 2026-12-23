@@ -1,5 +1,6 @@
 package com.heartrateflowwindow
 
+import com.heartrateflowwindow.zones.HrZones
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 连接状态(全局共享) */
@@ -20,7 +21,8 @@ object HrRepository {
         val deviceName: String? = null,
         val bpm: Int? = null, // null = 无读数(未连接或超 5 秒无信号),浮窗显示 "--"
         val zoneName: String? = null,
-        val zoneColor: Int = 0xFF9E9E9E.toInt(),
+        val zoneColor: Int = HrZones.NO_READING_COLOR, // 没有读数时是这个灰色;有读数时一定是某个区的颜色
+        val battery: Int? = null, // 心率带电量(%);null = 设备不提供,或者还没读到
         val avg: Int = 0,
         val maxV: Int = 0,
         val minV: Int = 0,

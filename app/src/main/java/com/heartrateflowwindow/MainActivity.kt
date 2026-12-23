@@ -120,8 +120,10 @@ class MainActivity : AppCompatActivity() {
         binding.hrText.setTextColor(s.zoneColor)
         val f: (Int) -> String = { v -> if (s.hasData) v.toString() else "--" }
         binding.statsText.text = getString(R.string.stats_line, f(s.avg), f(s.maxV), f(s.minV))
+        val name = s.deviceName ?: getString(R.string.device_none)
         binding.deviceText.text =
-            getString(R.string.device_line, s.deviceName ?: getString(R.string.device_none))
+            if (s.battery != null) getString(R.string.device_line_battery, name, s.battery)
+            else getString(R.string.device_line, name)
     }
 
     // ---------- 启动链:浮窗权限 → 运行时权限 → 蓝牙 → 服务 ----------
