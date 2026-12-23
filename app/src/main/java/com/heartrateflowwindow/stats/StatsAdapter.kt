@@ -30,7 +30,8 @@ class StatsAdapter : ListAdapter<StatsItem, RecyclerView.ViewHolder>(DIFF) {
     /** 展开着的活动(以开始时刻为键,刷新后保持展开) */
     private val expanded = mutableSetOf<Long>()
 
-    fun submit(items: List<StatsItem>) = submitList(items)
+    /** 提交新列表;[onCommitted] 在列表真正换好之后执行(可能是异步的) */
+    fun submit(items: List<StatsItem>, onCommitted: () -> Unit = {}) = submitList(items) { onCommitted() }
 
     override fun getItemViewType(position: Int): Int =
         if (getItem(position) is StatsItem.DayHeader) TYPE_HEADER else TYPE_EVENT

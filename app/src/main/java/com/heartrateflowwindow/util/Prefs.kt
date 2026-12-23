@@ -51,6 +51,14 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_MERGE_GAP, DEFAULT_MERGE_GAP_MINUTES).coerceIn(1, MAX_MERGE_GAP_MINUTES)
         set(v) { sp.edit().putInt(KEY_MERGE_GAP, v.coerceIn(1, MAX_MERGE_GAP_MINUTES)).apply() }
 
+    /**
+     * 合并间隔选中的是哪一档:预设值本身("1"/"2"/"3"/"5")或 "custom"。
+     * 和分钟数分开记 —— 选了“自定义”但还没改数时,分钟数可能正好等于某个预设值。
+     */
+    var mergeGapTag: String
+        get() = sp.getString(KEY_MERGE_GAP_TAG, null) ?: ""
+        set(v) { sp.edit().putString(KEY_MERGE_GAP_TAG, v).apply() }
+
     /** 统计页上次选的时间范围档位: today / 3d / 7d / 30d / all / custom */
     var rangePreset: String
         get() = sp.getString(KEY_RANGE, null) ?: DEFAULT_RANGE_PRESET
@@ -88,6 +96,7 @@ class Prefs(context: Context) {
         private const val KEY_Y = "overlay_y"
         private const val KEY_THRESHOLD = "last_threshold"
         private const val KEY_MERGE_GAP = "merge_gap_minutes"
+        private const val KEY_MERGE_GAP_TAG = "merge_gap_tag"
         private const val KEY_RANGE = "range_preset"
         private const val KEY_CUSTOM_START = "custom_start_day"
         private const val KEY_CUSTOM_END = "custom_end_day"
