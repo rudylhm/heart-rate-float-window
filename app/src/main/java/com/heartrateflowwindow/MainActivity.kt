@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.View
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.heartrateflowwindow.databinding.ActivityMainBinding
+import com.heartrateflowwindow.stats.StatsActivity
 import com.heartrateflowwindow.util.Prefs
 import kotlinx.coroutines.launch
 
@@ -31,6 +33,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: Prefs
+    private var tipsExpanded = false
 
     private val overlayPermLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Settings.canDrawOverlays(this)) askRuntimePermissions()
@@ -59,6 +62,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnReset.setOnClickListener {
             startService(Intent(this, HrService::class.java).setAction(HrService.ACTION_RESET))
         }
+        binding.btnStats.setOnClickListener {
+            startActivity(Intent(this, StatsActivity::class.java))
+        }
+
+        // 提示卡:默认收起,点标题展开/收起
+        binding.sectionTips.setOnClickListener { toggleTips() }
+        toggleTips(false)
 
         // 设置:最大心率
         binding.maxHrEdit.setText(prefs.maxHr.toString())
@@ -89,6 +99,13 @@ class MainActivity : AppCompatActivity() {
                 HrRepository.state.collect { render(it) }
             }
         }
+    }
+
+    /** 提示卡折叠:标题后面跟一个箭头指示当前状态 */
+    private fun toggleTips(expanded: Boolean = !tipsExpanded) {
+        tipsExpanded = expanded
+        binding.sectionTips.text = getString(R.string.section_tips) + if (expanded) " ▾" else " ▸"
+        binding.tipsBody.visibility = if (expanded) View.VISIBLE else View.GONE
     }
 
     private fun render(s: HrRepository.UiState) {

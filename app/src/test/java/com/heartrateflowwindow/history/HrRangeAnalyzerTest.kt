@@ -1,0 +1,192 @@
+package com.heartrateflowwindow.history
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** 心率区间分析的核心算法测试(纯 JVM,不依赖 Android) */
+class HrRangeAnalyzerTest {
+
+    private val zone = ZoneId.systemDefault()
+
+    private fun dayStart(date: LocalDate): Long = date.atStartOfDay(zone).toInstant().toEpochMilli()
+
+    private val base = dayStart(LocalDate.of(2026, 12, 23))
+
+    private fun seq(vararg pairs: Pair<Long, Int>): Sequence<HrSample> =
+        pairs.map { HrSample(it.first, it.second) }.asSequence()
+
+    /** 一个采样窗口 = 30 秒(连续命中的两个点必须正好差这么多) */
+    private val step = 30_000L
+
+    /** 一分钟 */
+    private val min = 60_000L
+
+    private val threeMin = 180_000L
+
+    // ---------- 基本切分 ----------
+
+    @Test
+    fun `空输入没有事件`() {
+        assertTrue(HrRangeAnalyzer.buildEvents(emptySequence(), 125, threeMin).isEmpty())
+    }
+
+    @Test
+    fun `全部低于阈值没有事件`() {
+        val s = seq(base to 100, base + step to 110, base + 2 * step to 90)
+        assertTrue(HrRangeAnalyzer.buildEvents(s, 125, threeMin).isEmpty())
+    }
+
+    @Test
+    fun `连续命中合成一个区间`() {
+        val s = seq(base to 130, base + step to 140, base + 2 * step to 135)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(1, events.size)
+        val e = events[0]
+        assertEquals(base, e.startMs)
+        assertEquals(base + 2 * step + 30_000L, e.endMs) // 末个窗口起点 + 30 秒
+        assertEquals(1, e.segments.size)
+        assertEquals(135, e.avgBpm)
+        assertEquals(140, e.maxBpm)
+        assertEquals(3, e.sampleCount)
+        assertEquals(90_000L, e.durationMs)
+    }
+
+    @Test
+    fun `阈值含等于`() {
+        val s = seq(base to 125)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(1, events.size)
+        assertEquals(125, events[0].avgBpm)
+    }
+
+    @Test
+    fun `单个命中点也算一个事件且覆盖 30 秒`() {
+        val s = seq(base to 130)
+        val e = HrRangeAnalyzer.buildEvents(s, 125, threeMin)[0]
+        assertEquals(base, e.startMs)
+        assertEquals(base + 30_000L, e.endMs)
+        assertEquals(30_000L, e.durationMs)
+    }
+
+    @Test
+    fun `中间不命中会断开区间`() {
+        // 130(命中) - 100(不命中) - 140(命中) - 135(命中)
+        val s = seq(base to 130, base + step to 100, base + 2 * step to 140, base + 3 * step to 135)
+        // 合并间隔为 0:严格分段 → 2 个事件
+        val strict = HrRangeAnalyzer.buildEvents(s, 125, 0)
+        assertEquals(2, strict.size)
+        assertEquals(base, strict[0].startMs)
+        assertEquals(base + 30_000L, strict[0].endMs)
+        assertEquals(base + 2 * step, strict[1].startMs)
+        assertEquals(base + 3 * step + 30_000L, strict[1].endMs)
+        assertEquals(1, strict[0].segments.size)
+        assertEquals(1, strict[1].segments.size) // 140 和 135 相邻 30 秒,同属一个区间
+        assertEquals(137, strict[1].avgBpm)
+    }
+
+    @Test
+    fun `缺一个窗口也算断开`() {
+        // 两个命中点相隔 60 秒(中间那个窗口没有数据)
+        val s = seq(base to 130, base + 2 * step to 140)
+        val strict = HrRangeAnalyzer.buildEvents(s, 125, 0)
+        assertEquals(2, strict.size)
+        val merged = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(1, merged.size)
+        assertEquals(2, merged[0].segments.size)
+    }
+
+    // ---------- 活动事件合并 ----------
+
+    @Test
+    fun `间隔在合并间隔内归为同一次活动`() {
+        // 命中一次,歇 30 秒(心率掉下去)后又命中 → 算同一次爬楼
+        val s = seq(base to 130, base + step to 100, base + 2 * step to 140, base + 3 * step to 135)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(1, events.size)
+        val e = events[0]
+        assertEquals(2, e.segments.size)
+        assertEquals(base, e.startMs)
+        assertEquals(base + 3 * step + 30_000L, e.endMs) // 跨度含中间中断
+        assertEquals(135, e.avgBpm) // 只统计命中点
+        assertEquals(140, e.maxBpm)
+    }
+
+    @Test
+    fun `间隔超过合并间隔算两次活动`() {
+        // 两段命中之间隔了 10 分钟
+        val s = seq(base to 130, base + 10 * min to 140)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(2, events.size)
+        assertEquals(base, events[0].startMs)
+        assertEquals(base + 10 * min, events[1].startMs)
+    }
+
+    @Test
+    fun `平均心率只统计命中点`() {
+        // 200 命中,50 不命中(不能把 50 混进平均)
+        val s = seq(base to 200, base + step to 50)
+        val e = HrRangeAnalyzer.buildEvents(s, 125, threeMin)[0]
+        assertEquals(200, e.avgBpm)
+        assertEquals(200, e.maxBpm)
+        assertEquals(1, e.sampleCount)
+    }
+
+    // ---------- 时间范围过滤 ----------
+
+    @Test
+    fun `范围过滤保留整段`() {
+        val s = seq(base to 130, base + step to 140)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        // 完全不相交
+        assertTrue(HrRangeAnalyzer.filterByRange(events, base + 10 * min, base + 11 * min).isEmpty())
+        // 只和后半段相交 → 整段保留,时长算整段
+        val hit = HrRangeAnalyzer.filterByRange(events, base + 45_000L, base + 46_000L)
+        assertEquals(1, hit.size)
+        assertEquals(base, hit[0].startMs)
+        assertEquals(base + step + 30_000L, hit[0].endMs)
+        assertEquals(60_000L, hit[0].durationMs)
+    }
+
+    // ---------- 按天分组 ----------
+
+    @Test
+    fun `按开始日期分组且倒序`() {
+        val day1 = base
+        val day2 = dayStart(LocalDate.of(2026, 12, 24))
+        val s = seq(
+            day1 to 130,
+            day1 + step to 135,
+            day2 to 140,
+            day2 + step to 145,
+        )
+        val groups = HrRangeAnalyzer.groupByDay(HrRangeAnalyzer.buildEvents(s, 125, threeMin))
+        assertEquals(2, groups.size)
+        assertEquals(LocalDate.of(2026, 12, 24), groups[0].date)
+        assertEquals(LocalDate.of(2026, 12, 23), groups[1].date)
+        assertEquals(1, groups[0].events.size)
+        assertEquals(60_000L, groups[0].totalDurationMs)
+        assertEquals(142, groups[0].avgBpm) // (140+145)/2
+        assertEquals(145, groups[0].maxBpm)
+    }
+
+    @Test
+    fun `同一天多次活动组内倒序`() {
+        val s = seq(
+            base to 130,
+            base + 10 * min to 140,
+        )
+        val groups = HrRangeAnalyzer.groupByDay(HrRangeAnalyzer.buildEvents(s, 125, threeMin))
+        assertEquals(1, groups.size)
+        assertEquals(2, groups[0].events.size)
+        assertEquals(base + 10 * min, groups[0].events[0].startMs) // 新的在前
+        assertEquals(base, groups[0].events[1].startMs)
+    }
+
+    @Test
+    fun `空事件列表分组结果为空`() {
+        assertTrue(HrRangeAnalyzer.groupByDay(emptyList()).isEmpty())
+    }
+}

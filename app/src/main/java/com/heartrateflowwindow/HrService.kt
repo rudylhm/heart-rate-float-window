@@ -15,14 +15,22 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.heartrateflowwindow.ble.HrBleClient
+import com.heartrateflowwindow.history.HistoryBus
+import com.heartrateflowwindow.history.HrHistoryStore
+import com.heartrateflowwindow.history.HrSampleCollector
 import com.heartrateflowwindow.overlay.HrOverlayController
 import com.heartrateflowwindow.stats.SessionStats
 import com.heartrateflowwindow.util.Prefs
 import com.heartrateflowwindow.zones.HrZones
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
- * 前台服务:持有 BLE 连接、统计、浮窗、常驻通知(实时心率 + 重置按钮)。
- * 打开即记录,只有“重置”能清统计;“断开并退出”由主界面按钮触发。
+ * 前台服务:持有 BLE 连接、统计、浮窗、常驻通知(实时心率 + 重置按钮)、心率历史记录。
+ * 打开即记录,只有“重置实时”能清实时统计(不影响历史记录);“断开并退出”由主界面按钮触发。
  */
 class HrService : Service() {
 
@@ -30,7 +38,19 @@ class HrService : Service() {
     private lateinit var prefs: Prefs
     private lateinit var ble: HrBleClient
     private lateinit var overlay: HrOverlayController
+    private lateinit var history: HrHistoryStore
     private val stats = SessionStats()
+
+    /** 落库用:写库不能占着主线程 */
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 30 秒窗口采样器:把高频读数聚合成“每 30 秒一个平均心率”后落库 */
+    private val collector = HrSampleCollector { ts, bpm ->
+        ioScope.launch {
+            history.insert(ts, bpm)
+            HistoryBus.notifyChanged()
+        }
+    }
 
     private var running = false
     private var connState = ConnState.IDLE
@@ -45,6 +65,7 @@ class HrService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             if (!running) return
+            collector.tick(System.currentTimeMillis()) // 结算已经走完的 30 秒窗口
             publish()
             handler.postDelayed(this, 1000)
         }
@@ -55,6 +76,7 @@ class HrService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        history = HrHistoryStore.get(this)
         overlay = HrOverlayController(
             context = this,
             prefs = prefs,
@@ -69,6 +91,9 @@ class HrService : Service() {
                 if (!running) return // 服务已停:丢弃迟到回调,防止复活通知/污染状态
                 connState = state
                 if (deviceName != null) this@HrService.deviceName = deviceName
+                // 只有连上才记录;断开则丢弃未满 30 秒的窗口
+                if (state == ConnState.CONNECTED) collector.start(System.currentTimeMillis())
+                else collector.stop()
                 publish()
             }
 
@@ -77,6 +102,7 @@ class HrService : Service() {
                 stats.add(bpm)
                 latestBpm = bpm
                 lastBeatAt = SystemClock.elapsedRealtime()
+                collector.addReading(System.currentTimeMillis(), bpm)
                 publish()
             }
 
@@ -116,6 +142,7 @@ class HrService : Service() {
         lastNotifTitle = null
         lastNotifText = null
         handler.removeCallbacks(tick)
+        collector.stop()
         ble.stop()
         overlay.hide()
         latestBpm = null
@@ -123,6 +150,11 @@ class HrService : Service() {
         HrRepository.state.value = HrRepository.UiState()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    override fun onDestroy() {
+        ioScope.cancel()
+        super.onDestroy()
     }
 
     /** 汇总最新状态,推给 主界面(Repository)/ 浮窗 / 通知 */
@@ -198,7 +230,7 @@ class HrService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPI)
-            .addAction(0, "重置统计", resetPI)
+            .addAction(0, getString(R.string.btn_reset), resetPI)
             .build()
     }
 

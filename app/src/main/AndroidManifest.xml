@@ -33,6 +33,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".stats.StatsActivity"
+            android:exported="false"
+            android:label="@string/stats_title" />
+
         <service
             android:name=".HrService"
             android:exported="false"
