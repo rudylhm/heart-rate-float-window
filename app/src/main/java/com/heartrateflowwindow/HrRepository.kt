@@ -20,14 +20,39 @@ object HrRepository {
         val connection: ConnState = ConnState.IDLE,
         val deviceName: String? = null,
         val bpm: Int? = null, // null = 无读数(未连接或超 5 秒无信号),浮窗显示 "--"
-        val zoneName: String? = null,
-        val zoneColor: Int = HrZones.NO_READING_COLOR, // 主界面用(跟主题走):没有读数时是这个灰色
-        val zoneColorOnDark: Int = HrZones.NO_READING_COLOR, // 浮窗用(永远是黑底):没有读数时灰色,热身区固定白色
+        val zone: HrZones.Zone? = null, // 当前心率所在的区;null = 没有读数。颜色由各表面自己按 [HrZones] 取
         val battery: Int? = null, // 心率带电量(%);null = 设备不提供,或者还没读到
         val avg: Int = 0,
         val maxV: Int = 0,
         val minV: Int = 0,
         val hasData: Boolean = false,
+    ) {
+        /** 浮窗看到的状态:color 已经是在黑底上该用的那个 */
+        fun toOverlayState() = OverlayState(
+            connection = connection,
+            bpm = bpm,
+            color = HrZones.colorOnDarkSurface(zone),
+            zoneName = zone?.name,
+            avg = avg,
+            maxV = maxV,
+            minV = minV,
+            hasData = hasData,
+        )
+    }
+
+    /**
+     * 浮窗只认这个:里面只有它自己要的字段,颜色是**在黑底上该用的那个**(由 [UiState.toOverlayState] 算好)。
+     * 它拿不到“跟主题走”的那份颜色,所以不可能误用 —— 之前的高危问题就是浮窗用错了颜色字段。
+     */
+    data class OverlayState(
+        val connection: ConnState,
+        val bpm: Int?,
+        val color: Int,
+        val zoneName: String?,
+        val avg: Int,
+        val maxV: Int,
+        val minV: Int,
+        val hasData: Boolean,
     )
 
     val state = MutableStateFlow(UiState())

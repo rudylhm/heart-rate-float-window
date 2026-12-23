@@ -178,36 +178,25 @@ class HrService : Service() {
         stopSelf()
     }
 
-    /** 热身区在主界面上的颜色跟主题走(深色主题白色、浅色主题深灰),每次用的时候现取;浮窗不跟主题,固定白色 */
-    private fun warmupColor(): Int = ContextCompat.getColor(this, R.color.zone_warmup)
-
-    /** 系统切换深浅色主题后马上重推一次,主界面的数字不用等到下一秒才换颜色 */
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        publish()
-    }
-
     /** 汇总最新状态,推给 主界面(Repository)/ 浮窗 / 通知 */
     private fun publish(forceNotification: Boolean = false) {
         if (!running) return
         val now = SystemClock.elapsedRealtime()
         val bpm = latestBpm?.takeIf { connState == ConnState.CONNECTED && now - lastBeatAt <= NO_SIGNAL_MS }
-        val zone = bpm?.let { HrZones.zoneFor(it, prefs.maxHr, warmupColor()) }
+        val zone = bpm?.let { HrZones.zoneFor(it, prefs.maxHr) }
         val state = HrRepository.UiState(
             connection = connState,
             deviceName = deviceName ?: prefs.deviceName,
             battery = batteryPercent,
             bpm = bpm,
-            zoneName = zone?.name,
-            zoneColor = zone?.color ?: HrZones.NO_READING_COLOR,
-            zoneColorOnDark = HrZones.colorOnDarkSurface(zone),
+            zone = zone, // 颜色不在这里定:主界面和浮窗各自按自己的表面取色
             avg = stats.avg,
             maxV = stats.max,
             minV = stats.min,
             hasData = stats.hasData,
         )
         HrRepository.state.value = state
-        overlay.update(state)
+        overlay.update(state.toOverlayState()) // 浮窗只拿到“在黑底上该用的颜色”
         if (forceNotification || now - lastNotifAt >= 900) {
             lastNotifAt = now
             val title = notifTitle(state)
@@ -269,7 +258,7 @@ class HrService : Service() {
     private fun fmt(v: Int, has: Boolean) = if (has) v.toString() else "--"
 
     private fun notifTitle(s: HrRepository.UiState) = when {
-        s.bpm != null -> "${s.bpm} bpm · ${s.zoneName}"
+        s.bpm != null -> "${s.bpm} bpm · ${s.zone?.name}"
         s.hasData -> "统计中 · ${connLabel(s.connection)}"
         else -> connLabel(s.connection)
     }

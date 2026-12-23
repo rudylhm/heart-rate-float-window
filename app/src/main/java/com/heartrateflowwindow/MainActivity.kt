@@ -23,6 +23,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.heartrateflowwindow.databinding.ActivityMainBinding
 import com.heartrateflowwindow.stats.StatsActivity
 import com.heartrateflowwindow.util.Prefs
+import com.heartrateflowwindow.zones.HrZones
 import kotlinx.coroutines.launch
 
 /**
@@ -117,7 +118,9 @@ class MainActivity : AppCompatActivity() {
             ConnState.RECONNECTING -> getString(R.string.st_reconnecting)
         }
         binding.hrText.text = s.bpm?.toString() ?: "--"
-        binding.hrText.setTextColor(s.zoneColor)
+        // 主界面是跟主题走的表面:热身区用本界面主题下的颜色(深色主题白、浅色主题深灰),其余区用本区颜色。
+        // 用自己的 Context 取色,颜色永远和这张卡片的主题一致,不依赖服务什么时候重推。
+        binding.hrText.setTextColor(HrZones.colorOnThemed(s.zone, ContextCompat.getColor(this, R.color.zone_warmup)))
         val f: (Int) -> String = { v -> if (s.hasData) v.toString() else "--" }
         binding.statsText.text = getString(R.string.stats_line, f(s.avg), f(s.maxV), f(s.minV))
         val name = s.deviceName ?: getString(R.string.device_none)
