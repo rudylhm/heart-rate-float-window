@@ -108,10 +108,11 @@ class HrOverlayController(
     fun update(s: HrRepository.UiState) {
         if (!shown) return
         val bpmText = s.bpm?.toString() ?: "--"
+        // 浮窗永远是黑底,所以用“黑底上该用的颜色”:没有读数灰色,热身区固定白色(不跟系统主题走)
         hrCollapsed?.text = bpmText
-        hrCollapsed?.setTextColor(s.zoneColor)
+        hrCollapsed?.setTextColor(s.zoneColorOnDark)
         hrExpanded?.text = bpmText
-        hrExpanded?.setTextColor(s.zoneColor)
+        hrExpanded?.setTextColor(s.zoneColorOnDark)
         zoneText?.text = if (s.bpm != null) (s.zoneName ?: "") else connShort(s.connection)
         val d: (Int) -> String = { v -> if (s.hasData) v.toString() else "--" }
         avgText?.text = d(s.avg)

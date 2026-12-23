@@ -108,6 +108,15 @@ class HrSampleCollectorTest {
     }
 
     @Test
+    fun `格子刚走完就停止,靠停止时的结算把这一格留下来`() {
+        // 格子在 :30.000 走完,:30.500 收到「断开并退出」—— 下一次每秒 tick 还没到,只能靠 stop 把它结算出来
+        collector.addReading(t(1_000), 120)
+        collector.addReading(t(29_000), 122)
+        collector.stop(t(step + 500))
+        assertEquals(listOf(t(0) to 121), emitted)
+    }
+
+    @Test
     fun `停止后重新开始,落在同一格里的读数从头算`() {
         collector.addReading(t(1_000), 120)
         collector.stop(t(10_000)) // 这一格没走完,丢弃
@@ -135,6 +144,10 @@ class HrSampleCollectorTest {
         assertEquals(listOf(t(step) to 140), emitted)
         collector.tick(t(step))
         assertEquals(t(0) to 100, emitted[1])
+        // 时钟又跳回第二格:第二格已经结算过,读数不能被接受,更不能把完整的那条覆盖掉
+        collector.addReading(t(step + 2_000), 999)
+        collector.tick(t(3 * step))
+        assertEquals(listOf(t(step) to 140, t(0) to 100), emitted)
     }
 
     @Test(expected = IllegalArgumentException::class)

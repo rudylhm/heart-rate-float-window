@@ -46,6 +46,24 @@ class HrZonesTest {
     }
 
     @Test
+    fun `浮窗是固定黑底,热身区永远用白色,不跟主题走`() {
+        // 浅色主题下主界面用深灰,但同一个心率在浮窗上必须还是白色 —— 深灰叠在黑底上会看不见
+        val lightWarmup = HrZones.zoneFor(70, maxHr, darkGray)
+        assertEquals(darkGray, lightWarmup.color)
+        assertEquals(white, HrZones.colorOnDarkSurface(lightWarmup))
+        assertEquals(white, HrZones.colorOnDarkSurface(HrZones.zoneFor(70, maxHr, white)))
+    }
+
+    @Test
+    fun `浮窗上其它区的颜色不变,没有读数时是灰色`() {
+        for (bpm in listOf(109, 127, 145, 163)) {
+            val zone = HrZones.zoneFor(bpm, maxHr, darkGray)
+            assertEquals(zone.color, HrZones.colorOnDarkSurface(zone))
+        }
+        assertEquals(HrZones.NO_READING_COLOR, HrZones.colorOnDarkSurface(null))
+    }
+
+    @Test
     fun `最大心率填了零或负数也不会除零崩溃`() {
         HrZones.zoneFor(70, 0, white) // 被 coerceAtLeast(1) 兜底
         HrZones.zoneFor(70, -5, white)

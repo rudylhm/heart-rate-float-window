@@ -178,8 +178,14 @@ class HrService : Service() {
         stopSelf()
     }
 
-    /** 热身区的颜色跟主题走(深色主题白色、浅色主题深灰),每次用的时候现取 */
+    /** 热身区在主界面上的颜色跟主题走(深色主题白色、浅色主题深灰),每次用的时候现取;浮窗不跟主题,固定白色 */
     private fun warmupColor(): Int = ContextCompat.getColor(this, R.color.zone_warmup)
+
+    /** 系统切换深浅色主题后马上重推一次,主界面的数字不用等到下一秒才换颜色 */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        publish()
+    }
 
     /** 汇总最新状态,推给 主界面(Repository)/ 浮窗 / 通知 */
     private fun publish(forceNotification: Boolean = false) {
@@ -194,6 +200,7 @@ class HrService : Service() {
             bpm = bpm,
             zoneName = zone?.name,
             zoneColor = zone?.color ?: HrZones.NO_READING_COLOR,
+            zoneColorOnDark = HrZones.colorOnDarkSurface(zone),
             avg = stats.avg,
             maxV = stats.max,
             minV = stats.min,
