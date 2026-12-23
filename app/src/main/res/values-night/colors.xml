@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色主题下,热身区的心率数字用白色 -->
+    <color name="zone_warmup">#FFFFFFFF</color>
+</resources>

@@ -3,4 +3,11 @@
     <color name="white">#FFFFFFFF</color>
     <color name="brandPrimary">#E53935</color>
     <color name="ic_launcher_bg">#E53935</color>
+
+    <!--
+      心率“热身区”(低于最大心率的 60%)的颜色,跟主题走:
+      浅色主题下卡片是浅色的,白色数字会看不见,所以用深灰;深色主题下用白色(values-night)。
+      两种情况下都要和“没有读数”的灰色(#9E9E9E)分得开。
+    -->
+    <color name="zone_warmup">#FF212121</color>
 </resources>

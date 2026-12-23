@@ -178,12 +178,15 @@ class HrService : Service() {
         stopSelf()
     }
 
+    /** 热身区的颜色跟主题走(深色主题白色、浅色主题深灰),每次用的时候现取 */
+    private fun warmupColor(): Int = ContextCompat.getColor(this, R.color.zone_warmup)
+
     /** 汇总最新状态,推给 主界面(Repository)/ 浮窗 / 通知 */
     private fun publish(forceNotification: Boolean = false) {
         if (!running) return
         val now = SystemClock.elapsedRealtime()
         val bpm = latestBpm?.takeIf { connState == ConnState.CONNECTED && now - lastBeatAt <= NO_SIGNAL_MS }
-        val zone = bpm?.let { HrZones.zoneFor(it, prefs.maxHr) }
+        val zone = bpm?.let { HrZones.zoneFor(it, prefs.maxHr, warmupColor()) }
         val state = HrRepository.UiState(
             connection = connState,
             deviceName = deviceName ?: prefs.deviceName,
