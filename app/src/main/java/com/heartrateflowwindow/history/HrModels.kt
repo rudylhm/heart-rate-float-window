@@ -39,8 +39,12 @@ data class HrEvent(
     val sumBpm: Long,
     val segments: List<HrSegment>,
 ) {
-    /** 活动跨度(含中间中断) */
-    val durationMs: Long get() = endMs - startMs
+    /**
+     * 活动跨度(含中间中断),按整秒算。
+     * 起止时刻显示出来只到秒。两次连接的窗口带着不同的毫秒,直接用毫秒相减再截断,
+     * 会比“显示的结束时刻 − 显示的开始时刻”少 1 秒;各自先取整秒再相减,两者就对得上。
+     */
+    val durationMs: Long get() = (endMs / 1000 - startMs / 1000) * 1000
 }
 
 /** 按天分组的活动集合 */

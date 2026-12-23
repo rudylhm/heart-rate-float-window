@@ -282,6 +282,20 @@ class HrRangeAnalyzerTest {
     }
 
     @Test
+    fun `跨两次连接的活动时长与显示的起止时刻对得上`() {
+        // 第一次连接的窗口起点都带 .900 秒,重连后都带 .100 秒
+        val a = base + 900L
+        val b = base + 90_100L
+        val s = seq(a to 130, a + step to 140, b to 135, b + step to 145)
+        val e = HrRangeAnalyzer.buildEvents(s, 125, threeMin)[0]
+        assertEquals(2, e.segments.size)
+        assertEquals(a, e.startMs)
+        assertEquals(b + step + 30_000L, e.endMs)
+        // 显示的起止时刻相差 150 秒;直接用毫秒相减再截断会变成 149 秒
+        assertEquals(150_000L, e.durationMs)
+    }
+
+    @Test
     fun `采集器的输出可以直接喂给分析器`() {
         val samples = mutableListOf<HrSample>()
         val c = HrSampleCollector { ts, bpm -> samples.add(HrSample(ts, bpm)) }
