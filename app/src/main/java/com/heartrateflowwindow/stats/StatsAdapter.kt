@@ -87,7 +87,6 @@ class StatsAdapter : ListAdapter<StatsItem, RecyclerView.ViewHolder>(DIFF) {
             b.eventExpandText.visibility = if (canExpand) View.VISIBLE else View.GONE
             b.eventExpandText.text =
                 ctx.getString(if (isExpanded) R.string.stats_expand_hide else R.string.stats_expand_show)
-            b.root.isClickable = canExpand
 
             b.eventDetailBox.removeAllViews()
             if (canExpand && isExpanded) {
@@ -103,6 +102,8 @@ class StatsAdapter : ListAdapter<StatsItem, RecyclerView.ViewHolder>(DIFF) {
                 val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) onToggle(pos)
             }
+            // setOnClickListener 会把整行设成可点;只有一段的没什么可展开,不要留着点了没反应的涟漪
+            b.root.isClickable = canExpand
         }
     }
 

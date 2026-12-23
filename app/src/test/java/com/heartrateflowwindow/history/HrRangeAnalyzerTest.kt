@@ -267,6 +267,21 @@ class HrRangeAnalyzerTest {
     }
 
     @Test
+    fun `时间上重叠的区间并成一次活动且不重复计时`() {
+        // 两次连接的窗口错开了 10 秒(系统时钟被校回过),窗口在时间上重叠
+        val s = seq(base to 130, base + step to 140, base + 40_000L to 150, base + 70_000L to 145)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(1, events.size)
+        val e = events[0]
+        assertEquals(base, e.startMs)
+        assertEquals(base + 100_000L, e.endMs) // 取较晚的那个终点
+        assertEquals(4, e.sampleCount)
+        assertEquals(141, e.avgBpm)
+        assertEquals(150, e.maxBpm)
+        assertEquals(2, e.segments.size)
+    }
+
+    @Test
     fun `采集器的输出可以直接喂给分析器`() {
         val samples = mutableListOf<HrSample>()
         val c = HrSampleCollector { ts, bpm -> samples.add(HrSample(ts, bpm)) }

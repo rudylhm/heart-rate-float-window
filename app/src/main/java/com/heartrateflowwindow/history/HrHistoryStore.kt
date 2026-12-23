@@ -38,16 +38,18 @@ class HrHistoryStore private constructor(context: Context) :
     }
 
     /**
-     * 读取 [fromMs, toMs] 内、bpm >= minBpm 的采样(按时间升序),交给 [block] 处理并返回它的结果。
+     * 读取全部 bpm >= minBpm 的采样(按时间升序),交给 [block] 处理并返回它的结果。
+     *
+     * 不按时间截取:一次活动的起点可能比所选时间范围早很多(甚至早几天),只取一段的话
+     * 贴着边界的活动会被截成半截。达标(超过阈值)的采样本来就只占一小部分,全读的代价很小。
      *
      * 采样是一条一条从游标里取的,不会把整段历史一次性装进内存。
      * 游标在 [block] 返回或抛异常(包括协程被取消)时都会关闭。
      */
-    fun <R> withSamples(fromMs: Long, toMs: Long, minBpm: Int, block: (Sequence<HrSample>) -> R): R =
+    fun <R> withHits(minBpm: Int, block: (Sequence<HrSample>) -> R): R =
         readableDatabase.rawQuery(
-            "SELECT $COL_TS, $COL_BPM FROM $TABLE " +
-                "WHERE $COL_TS >= ? AND $COL_TS <= ? AND $COL_BPM >= ? ORDER BY $COL_TS",
-            arrayOf(fromMs.toString(), toMs.toString(), minBpm.toString())
+            "SELECT $COL_TS, $COL_BPM FROM $TABLE WHERE $COL_BPM >= ? ORDER BY $COL_TS",
+            arrayOf(minBpm.toString())
         ).use { cursor ->
             val rows = object : Iterator<HrSample> {
                 override fun hasNext(): Boolean = cursor.moveToNext()

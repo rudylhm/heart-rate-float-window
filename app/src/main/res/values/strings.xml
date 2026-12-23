@@ -44,7 +44,12 @@
     <string name="stats_end_date">结束日期</string>
     <string name="stats_empty">所选时间范围内没有心率超过 %1$d bpm 的记录</string>
     <string name="stats_error">读取历史记录失败,请稍后再试</string>
-    <string name="stats_summary">%1$s · 超过 %2$d bpm · 共 %3$d 次 · 累计 %4$s</string>
+    <string name="stats_summary">共 %1$d 次 · 累计 %2$s</string>
+    <string name="stats_filter_summary">超过 %1$d bpm · %2$s · 间隔 %3$d 分钟</string>
+    <string name="arrow_expand">▸</string>
+    <string name="arrow_collapse">▾</string>
+    <string name="stats_threshold_range_error">请输入 %1$d ~ %2$d 之间的数</string>
+    <string name="stats_gap_range_error">请输入 1 ~ %1$d 之间的数</string>
     <string name="stats_day_summary">%1$d 次 · 共 %2$s · 均 %3$d · 峰值 %4$d</string>
     <string name="stats_event_meta">%1$s · 平均 %2$d · 峰值 %3$d</string>
     <string name="stats_expand_show">展开明细 ▸</string>

@@ -14,6 +14,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.heartrateflowwindow.ConnState
@@ -43,6 +44,7 @@ import java.time.ZoneId
  * - 时间范围:只显示与范围有交集的事件,且**整段保留**(时长算整段)
  *
  * 筛选条件(阈值 / 时间范围 / 合并间隔)全部记在 Prefs 里,下次进来还是上次的设置。
+ * 筛选区默认收起、只占一行(把屏幕让给列表),点标题行展开。
  */
 class StatsActivity : AppCompatActivity() {
 
@@ -53,38 +55,40 @@ class StatsActivity : AppCompatActivity() {
 
     private var threshold = Prefs.DEFAULT_THRESHOLD
     private var mergeGapMinutes = Prefs.DEFAULT_MERGE_GAP_MINUTES
-    private var rangePreset = RANGE_7D
+    private var rangePreset = Prefs.DEFAULT_RANGE_PRESET
     private var customStart: LocalDate? = null
     private var customEnd: LocalDate? = null
+    private var filterExpanded = false
     private var queryJob: Job? = null
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
-    /** 把输入框里的值应用为阈值(在输完、停顿之后才执行) */
+    /**
+     * 输入停顿一小会儿后,把输入框里的值应用为阈值。
+     * 输到一半的数字(125 的“1”“12”,或者最终越界的“300”中间的“30”)不会被拿去查询;
+     * 越界的值不生效,直接在输入框下面提示。
+     */
     private val applyThreshold = Runnable {
-        val v = binding.thresholdEdit.text?.toString()?.toIntOrNull() ?: return@Runnable
-        if (v in Prefs.MIN_BPM..Prefs.MAX_BPM && v != threshold) {
-            threshold = v
-            prefs.lastThreshold = v
-            reload()
+        val v = binding.thresholdEdit.text?.toString()?.toIntOrNull() ?: return@Runnable // 空:编辑中
+        if (v !in Prefs.MIN_BPM..Prefs.MAX_BPM) {
+            binding.thresholdLayout.error =
+                getString(R.string.stats_threshold_range_error, Prefs.MIN_BPM, Prefs.MAX_BPM)
+            return@Runnable
         }
+        binding.thresholdLayout.error = null
+        setThreshold(v)
     }
 
-    /** 把输入框里的值应用为自定义合并间隔(在输完、停顿之后才执行) */
+    /** 输入停顿后,把输入框里的值应用为自定义合并间隔(规则同阈值) */
     private val applyGap = Runnable {
         val v = binding.gapCustomEdit.text?.toString()?.toIntOrNull() ?: return@Runnable
-        if (v !in 1..Prefs.MAX_MERGE_GAP_MINUTES) return@Runnable
+        if (v !in 1..Prefs.MAX_MERGE_GAP_MINUTES) {
+            binding.gapCustomLayout.error = getString(R.string.stats_gap_range_error, Prefs.MAX_MERGE_GAP_MINUTES)
+            return@Runnable
+        }
+        binding.gapCustomLayout.error = null
         prefs.customGapMinutes = v
         setMergeGap(v)
-    }
-
-    /**
-     * 输入停顿一小会儿后才生效:输到一半的数字(125 的“1”“12”,或者最终越界的“300”中间的“30”)
-     * 不会被当成阈值拿去查询。
-     */
-    private fun debounce(action: Runnable) {
-        binding.root.removeCallbacks(action)
-        binding.root.postDelayed(action, INPUT_SETTLE_MS)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,13 +108,17 @@ class StatsActivity : AppCompatActivity() {
         binding.btnClearHistory.setOnClickListener { showClearDialog() }
         binding.btnStartDate.setOnClickListener { pickDate(customStart ?: today(), ::setCustomStart) }
         binding.btnEndDate.setOnClickListener { pickDate(customEnd ?: today(), ::setCustomEnd) }
+        binding.filterHeader.setOnClickListener { setFilterExpanded(!filterExpanded) }
 
+        // 实时刷新时正在累积的那一行会不停变长,整行淡入淡出会闪,关掉变更动画
+        (binding.list.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = adapter
 
         setupThresholdInput()
         setupRangeChips()
         setupGapChips()
+        setFilterExpanded(false)
 
         // 进入页面(首次发射)和每次有新数据(每 30 秒一条)都会触发查询 → 列表实时刷新
         lifecycleScope.launch {
@@ -129,10 +137,30 @@ class StatsActivity : AppCompatActivity() {
         }
     }
 
+    // ---------- 筛选区:展开 / 收起 ----------
+
+    private fun setFilterExpanded(expanded: Boolean) {
+        if (!expanded) {
+            // 收起前先把输到一半的值结算掉(空的/越界的会还原成生效值),输入法也随之收起
+            binding.thresholdEdit.clearFocus()
+            binding.gapCustomEdit.clearFocus()
+        }
+        filterExpanded = expanded
+        binding.filterBody.visibility = if (expanded) View.VISIBLE else View.GONE
+        binding.filterHeaderArrow.text = getString(if (expanded) R.string.arrow_collapse else R.string.arrow_expand)
+        renderFilterHeader()
+    }
+
+    /** 标题行直接显示当前的筛选条件,收着也知道列表是按什么算的 */
+    private fun renderFilterHeader() {
+        binding.filterHeaderText.text =
+            getString(R.string.stats_filter_summary, threshold, rangeLabel(), mergeGapMinutes)
+    }
+
     // ---------- 筛选条件:阈值 ----------
 
     private fun setupThresholdInput() {
-        // 快捷值;当前生效的那个保持高亮
+        // 快捷值;当前生效的那个保持选中
         for (v in QUICK_THRESHOLDS) {
             val chip = Chip(this).apply {
                 text = v.toString()
@@ -140,7 +168,15 @@ class StatsActivity : AppCompatActivity() {
                 isCheckable = true
             }
             chip.setOnCheckedChangeListener { _, isChecked ->
-                if (isChecked) binding.thresholdEdit.setText(v.toString())
+                if (isChecked) {
+                    // 先让阈值生效,再去改输入框 —— 输入框的监听会按“已生效的阈值”回写快捷值的选中状态
+                    binding.root.removeCallbacks(applyThreshold)
+                    binding.thresholdLayout.error = null
+                    setThreshold(v)
+                    binding.thresholdEdit.setText(v.toString())
+                } else if (v == threshold && binding.quickChips.checkedChipIds.isEmpty()) {
+                    chip.isChecked = true // 点的是当前生效的那个:不让它被点灭
+                }
             }
             binding.quickChips.addView(chip)
         }
@@ -150,19 +186,37 @@ class StatsActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
+                binding.thresholdLayout.error = null
                 debounce(applyThreshold)
-                syncThresholdChips()
             }
         })
-        // 离开输入框时立刻生效;框里是空的或越界的,还原成实际生效的阈值
-        onFocusLost(binding.thresholdEdit) {
-            binding.root.removeCallbacks(applyThreshold)
-            applyThreshold.run()
-            if (binding.thresholdEdit.text?.toString()?.toIntOrNull() != threshold) {
-                binding.thresholdEdit.setText(threshold.toString())
-            }
+        // 键盘上的“完成”= 输完了:让输入框失去焦点去结算
+        binding.thresholdEdit.setOnEditorActionListener { v, _, _ ->
+            v.clearFocus()
+            true
         }
+        // 失去焦点时立刻结算;框里是空的或越界的,还原成实际生效的阈值
+        onFocusLost(binding.thresholdEdit) { settleThresholdInput() }
         syncThresholdChips()
+    }
+
+    private fun settleThresholdInput() {
+        binding.root.removeCallbacks(applyThreshold)
+        applyThreshold.run()
+        val shown = binding.thresholdEdit.text?.toString()?.toIntOrNull()
+        if (shown == null || shown !in Prefs.MIN_BPM..Prefs.MAX_BPM) {
+            binding.thresholdEdit.setText(threshold.toString())
+        }
+    }
+
+    /** 阈值立即生效,并同步快捷值的选中状态和筛选标题 */
+    private fun setThreshold(v: Int) {
+        renderFilterHeader()
+        if (v == threshold) return
+        threshold = v
+        prefs.lastThreshold = v
+        syncThresholdChips()
+        reload()
     }
 
     private fun syncThresholdChips() {
@@ -184,22 +238,23 @@ class StatsActivity : AppCompatActivity() {
             RANGE_CUSTOM to R.string.range_custom,
         )
         for ((tag, labelRes) in presets) {
-            addFilterChip(binding.rangeChips, getString(labelRes), tag, tag == rangePreset, ::onRangePicked)
+            addFilterChip(binding.rangeChips, getString(labelRes), tag, tag == rangePreset) { onRangePicked(tag) }
         }
-        binding.customRangeBox.visibility = if (rangePreset == RANGE_CUSTOM) View.VISIBLE else View.GONE
-        refreshCustomRangeButtons()
     }
 
     private fun onRangePicked(tag: String) {
-        if (tag == RANGE_CUSTOM && (customStart == null || customEnd == null)) {
+        val custom = tag == RANGE_CUSTOM
+        binding.customRangeBox.visibility = if (custom) View.VISIBLE else View.GONE
+        if (tag == rangePreset) return
+        rangePreset = tag
+        prefs.rangePreset = tag
+        if (custom && (customStart == null || customEnd == null)) {
             // 还没选过日期:先落到今天,免得“自定义”名不副实
             customStart = customStart ?: today()
             customEnd = customEnd ?: today()
             saveCustomRange()
         }
-        rangePreset = tag
-        prefs.rangePreset = tag
-        binding.customRangeBox.visibility = if (tag == RANGE_CUSTOM) View.VISIBLE else View.GONE
+        renderFilterHeader()
         reload()
     }
 
@@ -235,48 +290,89 @@ class StatsActivity : AppCompatActivity() {
             addFilterChip(
                 binding.gapChips, getString(R.string.gap_minutes, minutes),
                 minutes.toString(), minutes == mergeGapMinutes,
-            ) { setMergeGap(minutes) }
+            ) { onGapPresetPicked(minutes) }
         }
-        val isCustom = mergeGapMinutes !in GAP_PRESETS
-        addFilterChip(binding.gapChips, getString(R.string.gap_custom), TAG_CUSTOM, isCustom) {
-            // 自定义值单独保存:切到预设再切回来,不会丢。
-            // 第一次用“自定义”时沿用当前值,等用户自己改
-            val custom = prefs.customGapMinutes.takeIf { it > 0 } ?: mergeGapMinutes
-            binding.gapCustomLayout.visibility = View.VISIBLE
-            binding.gapCustomEdit.setText(custom.toString())
-            setMergeGap(custom)
+        addFilterChip(binding.gapChips, getString(R.string.gap_custom), TAG_CUSTOM, mergeGapMinutes !in GAP_PRESETS) {
+            onCustomGapPicked()
         }
-        binding.gapCustomLayout.visibility = if (isCustom) View.VISIBLE else View.GONE
+        binding.gapCustomLayout.visibility = if (mergeGapMinutes in GAP_PRESETS) View.GONE else View.VISIBLE
         binding.gapCustomEdit.setText(mergeGapMinutes.toString())
         binding.gapCustomEdit.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = debounce(applyGap)
-        })
-        onFocusLost(binding.gapCustomEdit) {
-            binding.root.removeCallbacks(applyGap)
-            applyGap.run()
-            if (binding.gapCustomEdit.text?.toString()?.toIntOrNull() !in 1..Prefs.MAX_MERGE_GAP_MINUTES) {
-                binding.gapCustomEdit.setText(mergeGapMinutes.toString())
+            override fun afterTextChanged(s: Editable?) {
+                binding.gapCustomLayout.error = null
+                debounce(applyGap)
             }
+        })
+        binding.gapCustomEdit.setOnEditorActionListener { v, _, _ ->
+            v.clearFocus()
+            true
+        }
+        onFocusLost(binding.gapCustomEdit) { settleGapInput() }
+        syncGapChips()
+    }
+
+    private fun onGapPresetPicked(minutes: Int) {
+        // 选了预设就以预设为准:先结算输入框里输到一半的值,再取消还没执行的延迟应用
+        binding.gapCustomEdit.clearFocus()
+        binding.root.removeCallbacks(applyGap)
+        binding.gapCustomLayout.visibility = View.GONE
+        setMergeGap(minutes)
+    }
+
+    private fun onCustomGapPicked() {
+        binding.gapCustomLayout.visibility = View.VISIBLE
+        // 当前是预设值时才切到保存过的自定义值;没存过就先沿用当前值,等用户自己改
+        if (mergeGapMinutes in GAP_PRESETS) {
+            val custom = prefs.customGapMinutes.takeIf { it > 0 } ?: mergeGapMinutes
+            binding.gapCustomEdit.setText(custom.toString())
+            setMergeGap(custom)
         }
     }
 
+    private fun settleGapInput() {
+        binding.root.removeCallbacks(applyGap)
+        applyGap.run()
+        val shown = binding.gapCustomEdit.text?.toString()?.toIntOrNull()
+        if (shown == null || shown !in 1..Prefs.MAX_MERGE_GAP_MINUTES) {
+            binding.gapCustomEdit.setText(mergeGapMinutes.toString())
+        }
+    }
+
+    /** 合并间隔立即生效;预设值选中对应那一档,否则选中“自定义” */
     private fun setMergeGap(minutes: Int) {
-        if (minutes == mergeGapMinutes) return
-        mergeGapMinutes = minutes
-        prefs.mergeGapMinutes = minutes
-        reload()
+        if (minutes != mergeGapMinutes) {
+            mergeGapMinutes = minutes
+            prefs.mergeGapMinutes = minutes
+            reload()
+        }
+        syncGapChips()
+        renderFilterHeader()
+    }
+
+    private fun syncGapChips() {
+        val tag = if (mergeGapMinutes in GAP_PRESETS) mergeGapMinutes.toString() else TAG_CUSTOM
+        for (i in 0 until binding.gapChips.childCount) {
+            val chip = binding.gapChips.getChildAt(i) as? Chip ?: continue
+            chip.isChecked = (chip.tag == tag)
+        }
     }
 
     // ---------- 共用 ----------
+
+    /** 输入停顿后才生效 */
+    private fun debounce(action: Runnable) {
+        binding.root.removeCallbacks(action)
+        binding.root.postDelayed(action, INPUT_SETTLE_MS)
+    }
 
     private fun addFilterChip(
         group: ChipGroup,
         label: String,
         tagValue: String,
         checked: Boolean,
-        onPick: (String) -> Unit,
+        onPick: () -> Unit,
     ) {
         val chip = Chip(this).apply {
             text = label
@@ -284,7 +380,7 @@ class StatsActivity : AppCompatActivity() {
             isCheckable = true
             isChecked = checked
         }
-        chip.setOnCheckedChangeListener { _, isChecked -> if (isChecked) onPick(tagValue) }
+        chip.setOnCheckedChangeListener { _, isChecked -> if (isChecked) onPick() }
         group.addView(chip)
     }
 
@@ -301,6 +397,7 @@ class StatsActivity : AppCompatActivity() {
 
     private fun startOfDay(d: LocalDate): Long = d.atStartOfDay(zone).toInstant().toEpochMilli()
 
+    /** 所选时间范围 [from, to](闭区间,epoch 毫秒) */
     private fun resolveRange(): Pair<Long, Long> {
         val now = System.currentTimeMillis()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
@@ -318,6 +415,17 @@ class StatsActivity : AppCompatActivity() {
         }
     }
 
+    private fun rangeLabel(): String = getString(
+        when (rangePreset) {
+            RANGE_TODAY -> R.string.range_today
+            RANGE_3D -> R.string.range_3d
+            RANGE_7D -> R.string.range_7d
+            RANGE_30D -> R.string.range_30d
+            RANGE_ALL -> R.string.range_all
+            else -> R.string.range_custom
+        }
+    )
+
     // ---------- 查询 ----------
 
     private fun reload() {
@@ -330,16 +438,14 @@ class StatsActivity : AppCompatActivity() {
             val groups = try {
                 withContext(Dispatchers.IO) {
                     val ctx = kotlin.coroutines.coroutineContext
-                    val events = store.withSamples(
-                        // 范围两侧都多取一天:贴着边界的活动可能从更早开始、或延续到更晚。
-                        // 不多取的话会被切成半段(口径要求“整段保留”)
-                        from - EDGE_PAD_MS, to + EDGE_PAD_MS, t,
-                    ) { samples ->
-                        // 只读 bpm >= 阈值的采样;每读一条查一次是否已被取消
+                    // 读出所有超过阈值的采样来还原完整的活动,再按时间范围挑与范围有交集的那些
+                    // (不按时间截取采样:贴着范围边界的活动可能从很早以前就开始,截取会把它切成半截)
+                    val events = store.withHits(t) { samples ->
+                        // 每读一条查一次是否已被取消
                         HrRangeAnalyzer.buildEvents(samples.map { ctx.ensureActive(); it }, t, gapMs)
                     }
-                    HrRangeAnalyzer.filterByRange(events, from, to)
-                }.let { HrRangeAnalyzer.groupByDay(it) }
+                    HrRangeAnalyzer.groupByDay(HrRangeAnalyzer.filterByRange(events, from, to))
+                }
             } catch (e: SQLiteException) {
                 Log.w(TAG, "读取历史失败", e)
                 render(emptyList(), failed = true)
@@ -364,9 +470,7 @@ class StatsActivity : AppCompatActivity() {
         binding.emptyText.text =
             if (failed) getString(R.string.stats_error) else getString(R.string.stats_empty, threshold)
         binding.summaryText.text =
-            if (failed) "" else getString(
-                R.string.stats_summary, rangeLabel(), threshold, groups.sumOf { it.events.size }, StatsFormat.duration(totalDuration)
-            )
+            if (failed) "" else getString(R.string.stats_summary, groups.sumOf { it.events.size }, StatsFormat.duration(totalDuration))
     }
 
     private fun daySummary(g: DayGroup): String = getString(
@@ -375,17 +479,6 @@ class StatsActivity : AppCompatActivity() {
         StatsFormat.duration(g.totalDurationMs),
         g.avgBpm,
         g.maxBpm
-    )
-
-    private fun rangeLabel(): String = getString(
-        when (rangePreset) {
-            RANGE_TODAY -> R.string.range_today
-            RANGE_3D -> R.string.range_3d
-            RANGE_7D -> R.string.range_7d
-            RANGE_30D -> R.string.range_30d
-            RANGE_ALL -> R.string.range_all
-            else -> R.string.range_custom
-        }
     )
 
     // ---------- 日期选择 ----------
@@ -408,16 +501,17 @@ class StatsActivity : AppCompatActivity() {
     // ---------- 清空历史 ----------
 
     private fun showClearDialog() {
+        if (isFinishing || isDestroyed) return
         val options = arrayOf(
             getString(R.string.clear_all),
             getString(R.string.clear_before_days, 30),
             getString(R.string.clear_before_days, 90),
             getString(R.string.clear_before_custom)
         )
+        val now = System.currentTimeMillis()
         AlertDialog.Builder(this)
             .setTitle(R.string.btn_clear_history)
             .setItems(options) { _, which ->
-                val now = System.currentTimeMillis()
                 when (which) {
                     0 -> confirmClear { store.deleteAll() }
                     1 -> confirmClear { store.deleteBefore(now - 30L * DAY_MS) }
@@ -430,6 +524,7 @@ class StatsActivity : AppCompatActivity() {
     }
 
     private fun confirmClear(action: () -> Int) {
+        if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this)
             .setTitle(R.string.btn_clear_history)
             .setMessage(R.string.clear_confirm)
@@ -472,8 +567,5 @@ class StatsActivity : AppCompatActivity() {
 
         /** 输入停顿多久才算输完了 */
         const val INPUT_SETTLE_MS = 400L
-
-        /** 查询时范围两侧各多取的时间 */
-        const val EDGE_PAD_MS = DAY_MS
     }
 }

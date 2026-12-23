@@ -8,7 +8,7 @@ import java.time.ZoneId
  *
  * 三层概念:
  * 1. 采样点 → 命中区间:窗口时间戳恰好相差 30 秒才算连续;中间隔了一个窗口(60 秒)即断开。
- * 2. 命中区间 → 活动事件:两区间之间的空隙 ≤ 合并间隔时归为同一次活动。
+ * 2. 命中区间 → 活动事件:两区间之间的空隙 ≤ 合并间隔时归为同一次活动(时间上重叠的也算)。
  * 3. 活动事件 → 按天分组:按事件**开始**日期归属,组内按开始时间倒序,天与天之间倒序。
  *
  * 防御性约定:采样点的时间戳必须**严格递增**。重复或倒序的行(例如系统时钟被校回)
@@ -62,16 +62,18 @@ object HrRangeAnalyzer {
                 sampleCount = segCount,
                 sumBpm = segSum,
             )
-            val gap = seg.startMs - evEndMs // 与上一个区间之间的真实空隙
-            if (evCount > 0 && gap >= 0 && gap <= mergeGapMs) {
+            // 与上一个区间之间的空隙。正常 ≥ 0;系统时钟被校回过的话可能为负(两段在时间上重叠),
+            // 重叠的同样算同一次活动,并把事件终点取较晚的那个,免得同一段时间被算两遍
+            val gap = seg.startMs - evEndMs
+            if (evCount > 0 && gap <= mergeGapMs) {
                 // 空隙够近 → 并入当前事件
-                evEndMs = seg.endMs
+                if (seg.endMs > evEndMs) evEndMs = seg.endMs
                 evSum += segSum
                 evCount += segCount
                 if (segMax > evMax) evMax = segMax
                 evSegments.add(seg)
             } else {
-                // 空隙太远(或出现重叠)→ 收尾当前事件,另起一个
+                // 空隙太远 → 收尾当前事件,另起一个
                 if (evCount > 0) {
                     events.add(
                         HrEvent(
