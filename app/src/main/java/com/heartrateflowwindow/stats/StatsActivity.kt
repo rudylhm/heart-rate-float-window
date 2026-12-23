@@ -68,8 +68,11 @@ class StatsActivity : AppCompatActivity() {
     /** 合并间隔选的是哪一档:预设值本身("1"/"2"/"3"/"5"),或 "custom" */
     private var gapTag = TAG_CUSTOM
 
-    /** 筛选条件变了之后,下一次列表刷新完要回到最顶部(最新记录在最上面) */
+    /** 筛选条件变了之后,下一次列表刷新完要回到最顶部(最新记录在最上面)。由最新一次提交的回调兑现 */
     private var scrollToTopOnNextRender = false
+
+    /** 最近一次交给列表的条目,用来判断“这次提交是不是最新的” */
+    private var lastSubmitted: List<StatsItem>? = null
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
@@ -349,12 +352,14 @@ class StatsActivity : AppCompatActivity() {
     }
 
     private fun onGapPresetPicked(minutes: Int) {
-        // 选了预设就以预设为准:先结算输入框里输到一半的值,再取消还没执行的延迟应用
-        binding.gapCustomEdit.clearFocus()
-        binding.root.removeCallbacks(applyGap)
+        // 先记下“选的是这一档”,再去动输入框:输入框失焦时会把输到一半的值应用掉,
+        // 那一步会按 gapTag 回写 chip 的选中状态 —— 此时必须已经是这一档,否则会把“自定义”又选回去
         gapTag = minutes.toString()
         prefs.mergeGapTag = gapTag
         binding.gapCustomLayout.visibility = View.GONE
+        // 结算输入框里输到一半的值(空的/越界的会还原),再取消还没执行的延迟应用
+        binding.gapCustomEdit.clearFocus()
+        binding.root.removeCallbacks(applyGap)
         setMergeGap(minutes)
     }
 
@@ -509,10 +514,16 @@ class StatsActivity : AppCompatActivity() {
                 totalDuration += e.durationMs
             }
         }
-        val scrollToTop = scrollToTopOnNextRender // 谁最后渲染谁兑现(被取代的查询不会走到这里)
-        scrollToTopOnNextRender = false
+        // 回顶请求由“最新一次提交”在真正换好列表后兑现。不能在这里就把请求清掉:
+        // 被后一次提交取代的那些提交,回调根本不会被调用(AsyncListDiffer 按代次丢弃),
+        // 清早了请求就丢了。
+        lastSubmitted = items
         adapter.submit(items) {
-            if (scrollToTop) (binding.list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+            if (scrollToTopOnNextRender && lastSubmitted === items) {
+                scrollToTopOnNextRender = false
+                binding.list.stopScroll() // 列表可能还在惯性滑动,不停掉的话下一帧又滑走了
+                (binding.list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+            }
         }
         binding.emptyText.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         binding.emptyText.text =
