@@ -12,6 +12,9 @@ data class HrSample(val ts: Long, val bpm: Int)
 /**
  * 一个**命中区间**:心率连续超过阈值的一串窗口。
  * endMs = 末个窗口起点 + 30 秒(即该区间覆盖到的最后时刻)。
+ *
+ * sumBpm 保留未截断的原始和:avgBpm 是它除以 sampleCount 的**截断**结果,
+ * 跨层级汇总(比如按天)时要用 sumBpm 还原,否则误差会被一级级放大。
  */
 data class HrSegment(
     val startMs: Long,
@@ -19,10 +22,11 @@ data class HrSegment(
     val avgBpm: Int,
     val maxBpm: Int,
     val sampleCount: Int,
+    val sumBpm: Long,
 )
 
 /**
- * 一次**活动事件**:若干命中区间按“合并间隔”归并而成
+ * 一次**活动事件**:若干命中区间按"合并间隔"归并而成
  * (例如爬楼中途喘口气导致心率掉下去,只要间隔够短仍算同一次)。
  * startMs/endMs = 首个命中区间起点 / 末个命中区间终点(含中间的中断)。
  */
@@ -32,6 +36,7 @@ data class HrEvent(
     val avgBpm: Int,
     val maxBpm: Int,
     val sampleCount: Int,
+    val sumBpm: Long,
     val segments: List<HrSegment>,
 ) {
     /** 活动跨度(含中间中断) */

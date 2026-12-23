@@ -42,9 +42,14 @@
     <string name="stats_gap_custom_hint">合并间隔(分钟,1~30)</string>
     <string name="stats_start_date">开始日期</string>
     <string name="stats_end_date">结束日期</string>
-    <string name="stats_empty">所选时间范围内没有超过 %1$d bpm 的记录</string>
+    <string name="stats_empty">所选时间范围内没有心率超过 %1$d bpm 的记录</string>
+    <string name="stats_error">读取历史记录失败,请稍后再试</string>
     <string name="stats_summary">%1$s · 超过 %2$d bpm · 共 %3$d 次 · 累计 %4$s</string>
     <string name="stats_day_summary">%1$d 次 · 共 %2$s · 均 %3$d · 峰值 %4$d</string>
+    <string name="stats_event_meta">%1$s · 平均 %2$d · 峰值 %3$d</string>
+    <string name="stats_expand_show">展开明细 ▸</string>
+    <string name="stats_expand_hide">收起明细 ▾</string>
+    <string name="stats_segment_line">%1$s · 平均 %2$d</string>
 
     <!-- 时间范围档位 -->
     <string name="range_today">今天</string>
@@ -56,20 +61,21 @@
 
     <!-- 合并间隔 -->
     <string name="gap_custom">自定义</string>
-    <string name="unit_minute">分钟</string>
+    <string name="gap_minutes">%1$d 分钟</string>
 
     <!-- 清空历史 -->
     <string name="clear_all">清空全部历史</string>
-    <string name="clear_before_days">清空 %1$d 天前的记录</string>
+    <string name="clear_before_days">清空 %1$d 天之前的记录</string>
     <string name="clear_before_custom">清空指定日期之前的记录</string>
-    <string name="clear_confirm">将永久删除选中的历史记录,此操作不可恢复。</string>
+    <string name="clear_confirm">选中的历史记录将被永久删除,无法恢复。</string>
     <string name="clear_do">清空</string>
-    <string name="clear_done">已删除 %1$d 条记录</string>
+    <string name="clear_done">已删除 %1$d 条采样记录</string>
+    <string name="clear_failed">删除失败,请稍后再试</string>
 
     <!-- 提示文案 -->
     <string name="tip_no_overlay">需要“显示在其他应用上层”权限才能显示浮窗</string>
     <string name="tip_no_perms">需要蓝牙和通知权限才能工作</string>
     <string name="tip_no_bt">请开启手机蓝牙</string>
     <string name="tip_stopped">已断开并退出</string>
-    <string name="tips_body">1. 首次使用:戴上心率带(电极沾湿),点“连接并开始”,之后每次打开 App 会自动连上它\n\n2. 心率带同一时间只能连一台设备:一直“扫描中”请检查它是否被码表/其他 App 占用,或未佩戴(摘下会休眠)\n\n3. 浮窗:点按展开/收起,按住拖动到任意位置(自动记住);点“重置实时”清零平均/最高/最低(不影响历史记录)\n\n4. 保活建议(看视频时不断连):系统设置 → 应用 → 心率监控 → 电池 → 不受限制,并允许自启动\n\n5. 退出:展开浮窗点「断开并退出」,或点本页“断开并退出”;若界面异常,可到系统设置强制停止\n\n6. 统计:连接期间每 30 秒记一个心率值,点“统计”可按阈值查看哪些日子达标、达标几次、每次平均心率</string>
+    <string name="tips_body">1. 首次使用:戴上心率带(电极沾湿),点“连接并开始”,之后每次打开 App 会自动连上它\n\n2. 心率带同一时间只能连一台设备:一直“扫描中”请检查它是否被码表/其他 App 占用,或未佩戴(摘下会休眠)\n\n3. 浮窗:点按展开/收起,按住拖动到任意位置(自动记住);点“重置实时”清零平均/最高/最低(不影响历史记录)\n\n4. 保活建议(看视频时不断连):系统设置 → 应用 → 心率监控 → 电池 → 不受限制,并允许自启动\n\n5. 退出:展开浮窗点「断开并退出」,或点本页“断开并退出”;若界面异常,可到系统设置强制停止\n\n6. 统计:连接期间每 30 秒记一个心率值,点“统计”可按阈值查看哪些日子达标、达标几次、每次平均心率;一次活动的时长是从开始到结束的总跨度(含中间的短暂休息)</string>
 </resources>

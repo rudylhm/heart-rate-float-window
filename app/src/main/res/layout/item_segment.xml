@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 活动展开后,内部每一段命中区间的明细行 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/segmentText"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="8dp"
+    android:paddingTop="3dp"
+    android:paddingEnd="0dp"
+    android:paddingBottom="3dp"
+    android:textSize="12sp"
+    android:alpha="0.8" />

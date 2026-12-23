@@ -10,6 +10,9 @@ import java.time.ZoneId
  * 1. 采样点 → 命中区间:窗口时间戳恰好相差 30 秒才算连续;中间隔了一个窗口(60 秒)即断开。
  * 2. 命中区间 → 活动事件:两区间之间的空隙 ≤ 合并间隔时归为同一次活动。
  * 3. 活动事件 → 按天分组:按事件**开始**日期归属,组内按开始时间倒序,天与天之间倒序。
+ *
+ * 防御性约定:采样点的时间戳必须**严格递增**。重复或倒序的行(例如系统时钟被校回)
+ * 一律丢弃,否则会切出时间互相重叠的区间,并把同一时刻的两次测量混进平均值。
  */
 object HrRangeAnalyzer {
 
@@ -38,6 +41,9 @@ object HrRangeAnalyzer {
         var segMax = 0
         var prevHitTs = Long.MIN_VALUE
 
+        // 时间戳守卫:只接受严格递增的采样点
+        var lastSeenTs = Long.MIN_VALUE
+
         // 当前活动事件
         var evStartMs = 0L
         var evEndMs = 0L
@@ -54,16 +60,18 @@ object HrRangeAnalyzer {
                 avgBpm = (segSum / segCount).toInt(),
                 maxBpm = segMax,
                 sampleCount = segCount,
+                sumBpm = segSum,
             )
-            if (evCount > 0 && seg.startMs - evEndMs <= mergeGapMs) {
-                // 与上一个区间离得够近 → 并入当前事件
+            val gap = seg.startMs - evEndMs // 与上一个区间之间的真实空隙
+            if (evCount > 0 && gap >= 0 && gap <= mergeGapMs) {
+                // 空隙够近 → 并入当前事件
                 evEndMs = seg.endMs
                 evSum += segSum
                 evCount += segCount
                 if (segMax > evMax) evMax = segMax
                 evSegments.add(seg)
             } else {
-                // 离得远 → 收尾当前事件,另起一个
+                // 空隙太远(或出现重叠)→ 收尾当前事件,另起一个
                 if (evCount > 0) {
                     events.add(
                         HrEvent(
@@ -72,6 +80,7 @@ object HrRangeAnalyzer {
                             avgBpm = (evSum / evCount).toInt(),
                             maxBpm = evMax,
                             sampleCount = evCount,
+                            sumBpm = evSum,
                             segments = evSegments.toList(),
                         )
                     )
@@ -89,6 +98,9 @@ object HrRangeAnalyzer {
         }
 
         for (s in samples) {
+            if (s.ts <= lastSeenTs) continue // 重复/倒序的时间戳:丢弃,防止区间重叠
+            lastSeenTs = s.ts
+
             if (s.bpm < threshold) {
                 // 不命中:当前命中区间到此结束
                 if (segCount > 0) closeSegment()
@@ -112,6 +124,7 @@ object HrRangeAnalyzer {
                     avgBpm = (evSum / evCount).toInt(),
                     maxBpm = evMax,
                     sampleCount = evCount,
+                    sumBpm = evSum,
                     segments = evSegments.toList(),
                 )
             )
@@ -128,6 +141,9 @@ object HrRangeAnalyzer {
 
     /**
      * 按事件**开始**日期分组,天倒序、组内事件倒序,并算出每天的汇总。
+     *
+     * 日平均心率用各事件的**原始和**加权还原,而不是用已截断的事件均值再加权,
+     * 否则每天的数值会偏低最多约 1 bpm。
      */
     fun groupByDay(events: List<HrEvent>): List<DayGroup> {
         if (events.isEmpty()) return emptyList()
@@ -137,7 +153,7 @@ object HrRangeAnalyzer {
             .map { (date, list) ->
                 val sorted = list.sortedByDescending { it.startMs }
                 val totalSamples = sorted.sumOf { it.sampleCount }
-                val weightedSum = sorted.sumOf { it.avgBpm.toLong() * it.sampleCount }
+                val weightedSum = sorted.sumOf { it.sumBpm }
                 DayGroup(
                     date = date,
                     events = sorted,

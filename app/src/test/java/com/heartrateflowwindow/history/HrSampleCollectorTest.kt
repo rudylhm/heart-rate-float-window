@@ -53,12 +53,22 @@ class HrSampleCollectorTest {
     }
 
     @Test
-    fun `断开时未满的窗口被丢弃`() {
+    fun `断连时未满的窗口被丢弃`() {
         collector.start(base)
         collector.addReading(base + 1_000, 120)
-        collector.stop()
+        collector.stop(base + 10_000) // 窗口还没走完
         collector.tick(base + 10 * step)
         assertTrue(emitted.isEmpty())
+    }
+
+    @Test
+    fun `断连时已走完但还没结算的窗口要保留`() {
+        collector.start(base)
+        collector.addReading(base + 1_000, 120)
+        // 窗口 [base, base+30s) 已经走完,但还没来得及 tick 结算就断连了
+        collector.stop(base + 35_000)
+        assertEquals(1, emitted.size)
+        assertEquals(base to 120, emitted[0])
     }
 
     @Test
@@ -78,11 +88,59 @@ class HrSampleCollectorTest {
     fun `重启后窗口重新对齐且丢弃残缺窗口`() {
         collector.start(base)
         collector.addReading(base + 1_000, 120)
-        collector.stop() // 断开:未满 30 秒的窗口直接丢弃,不落库
+        collector.stop(base + 2_000) // 断开:未满 30 秒的窗口直接丢弃,不落库
         collector.start(base + 10 * step) // 重新连接,从此刻切窗口
         collector.addReading(base + 10 * step + 1_000, 150)
         collector.tick(base + 11 * step)
         assertEquals(1, emitted.size) // 断连前的残缺窗口没有记录
         assertEquals(base + 10 * step to 150, emitted[0])
+    }
+
+    @Test
+    fun `读数跨过多个空窗时中间窗口不记`() {
+        collector.start(base)
+        collector.addReading(base + 1_000, 120)
+        collector.addReading(base + 200_000, 150) // 跨过 5 个空窗
+        assertEquals(1, emitted.size)
+        assertEquals(base to 120, emitted[0])
+        collector.tick(base + 7 * step)
+        assertEquals(2, emitted.size)
+        assertEquals(base + 6 * step to 150, emitted[1])
+    }
+
+    @Test
+    fun `边界整点的读数归到后一个窗口`() {
+        collector.start(base)
+        collector.addReading(base + step - 1, 120) // 第一个窗口
+        collector.addReading(base + step, 130) // 正好 30 秒 → 第二个窗口
+        assertEquals(1, emitted.size)
+        assertEquals(base to 120, emitted[0])
+        collector.tick(base + 2 * step)
+        assertEquals(2, emitted.size)
+        assertEquals(base + step to 130, emitted[1])
+    }
+
+    @Test
+    fun `时钟回拨的读数被丢弃`() {
+        collector.start(base + 10 * step)
+        collector.addReading(base + 5 * step, 120) // 比连接时刻还早
+        collector.tick(base + 20 * step)
+        assertTrue(emitted.isEmpty())
+    }
+
+    @Test
+    fun `迟到的读数被丢弃`() {
+        collector.start(base)
+        collector.addReading(base + 1_000, 120)
+        collector.tick(base + 2 * step) // 窗口已经推进到 base+60s
+        collector.addReading(base + 40_000, 160) // 落在已结算的窗口里
+        collector.tick(base + 3 * step)
+        assertEquals(1, emitted.size)
+        assertEquals(base to 120, emitted[0])
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `窗口长度必须为正数`() {
+        HrSampleCollector(0L) { _, _ -> }
     }
 }

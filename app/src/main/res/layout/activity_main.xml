@@ -3,6 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
     android:fillViewport="true">
 
     <LinearLayout
@@ -183,15 +184,19 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <!-- 标题行可点:展开/收起下面的提示正文(默认收起) -->
                 <TextView
                     android:id="@+id/sectionTips"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
                     android:clickable="true"
                     android:focusable="true"
+                    android:paddingTop="6dp"
+                    android:paddingBottom="6dp"
                     android:text="@string/section_tips"
-                    android:textSize="12sp"
-                    android:alpha="0.6" />
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tipsBody"

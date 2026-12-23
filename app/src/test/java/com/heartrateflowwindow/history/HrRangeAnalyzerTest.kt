@@ -189,4 +189,97 @@ class HrRangeAnalyzerTest {
     fun `空事件列表分组结果为空`() {
         assertTrue(HrRangeAnalyzer.groupByDay(emptyList()).isEmpty())
     }
+
+    // ---------- 边界与防御 ----------
+
+    @Test
+    fun `合并间隔恰好相等时算同一次活动`() {
+        // 两段命中之间空隙正好 30 秒
+        val s = seq(base to 130, base + 2 * step to 140)
+        val gap = 30_000L
+        assertEquals(1, HrRangeAnalyzer.buildEvents(s, 125, gap).size)
+        assertEquals(2, HrRangeAnalyzer.buildEvents(s, 125, gap - 1).size)
+    }
+
+    @Test
+    fun `重复的时间戳会被丢弃`() {
+        // 同一个窗口被记了两次(重连/时钟回拨导致)
+        val s = seq(base to 130, base + step to 140, base + step to 160)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(1, events.size)
+        assertEquals(2, events[0].sampleCount) // 重复那条不算
+        assertEquals(135, events[0].avgBpm) // (130+140)/2,不是 (130+140+160)/3
+        assertEquals(1, events[0].segments.size)
+    }
+
+    @Test
+    fun `倒序的时间戳会被丢弃`() {
+        val s = seq(base + step to 140, base to 130)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        assertEquals(1, events.size)
+        assertEquals(1, events[0].sampleCount)
+        assertEquals(140, events[0].avgBpm)
+    }
+
+    @Test
+    fun `范围过滤的边界`() {
+        val s = seq(base to 130)
+        val events = HrRangeAnalyzer.buildEvents(s, 125, threeMin)
+        // 事件恰好结束于 fromMs → 整段都在范围之前 → 排除
+        assertTrue(HrRangeAnalyzer.filterByRange(events, base + 30_000L, base + 60_000L).isEmpty())
+        // 起点恰好等于 toMs → 计入
+        assertEquals(1, HrRangeAnalyzer.filterByRange(events, base, base).size)
+    }
+
+    @Test
+    fun `日均用原始和还原而不是用截断后的事件均值`() {
+        // 事件A:两个窗口 130/133(截断后均值 131,真实和 263)
+        // 事件B:一个窗口 139
+        // 用截断均值加权 → 401/3 = 133;用原始和 → 402/3 = 134
+        val s = seq(base to 130, base + step to 133, base + 10 * step to 139)
+        val groups = HrRangeAnalyzer.groupByDay(HrRangeAnalyzer.buildEvents(s, 125, threeMin))
+        assertEquals(1, groups.size)
+        assertEquals(2, groups[0].events.size)
+        assertEquals(134, groups[0].avgBpm)
+        assertEquals(139, groups[0].maxBpm)
+    }
+
+    @Test
+    fun `跨午夜的活动归到开始那天`() {
+        val start = base + 23 * 3_600_000L + 59 * 60_000L + 30_000L // 23:59:30
+        val s = seq(start to 130, start + step to 140) // 第二个窗口已跨到次日
+        val groups = HrRangeAnalyzer.groupByDay(HrRangeAnalyzer.buildEvents(s, 125, threeMin))
+        assertEquals(1, groups.size)
+        assertEquals(LocalDate.of(2026, 12, 23), groups[0].date)
+        assertEquals(start + step + 30_000L, groups[0].events[0].endMs) // 事件整段保留
+    }
+
+    @Test
+    fun `命中区间的字段`() {
+        val s = seq(base to 130, base + step to 140)
+        val seg = HrRangeAnalyzer.buildEvents(s, 125, threeMin)[0].segments[0]
+        assertEquals(base, seg.startMs)
+        assertEquals(base + 2 * step, seg.endMs) // 末个窗口起点 + 30 秒
+        assertEquals(135, seg.avgBpm)
+        assertEquals(140, seg.maxBpm)
+        assertEquals(2, seg.sampleCount)
+        assertEquals(270L, seg.sumBpm)
+    }
+
+    @Test
+    fun `采集器的输出可以直接喂给分析器`() {
+        val samples = mutableListOf<HrSample>()
+        val c = HrSampleCollector { ts, bpm -> samples.add(HrSample(ts, bpm)) }
+        c.start(base)
+        for (i in 0 until 5) c.addReading(base + i * 30_000L + 1_000, 130)
+        c.tick(base + 5 * 30_000L)
+
+        assertEquals(5, samples.size)
+        val events = HrRangeAnalyzer.buildEvents(samples.asSequence(), 125, threeMin)
+        assertEquals(1, events.size)
+        assertEquals(5, events[0].sampleCount)
+        assertEquals(base, events[0].startMs)
+        assertEquals(base + 5 * 30_000L, events[0].endMs)
+        assertEquals(130, events[0].avgBpm)
+    }
 }

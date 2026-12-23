@@ -11,15 +11,10 @@ object StatsFormat {
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
-
-    /** 时刻:17:21:30 */
-    fun time(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone).format(timeFmt)
-
-    /** 日期:12月23日 */
-    fun dayLabel(date: LocalDate): String = "${date.monthValue}月${date.dayOfMonth}日"
+    private val WEEKDAYS = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
     /**
-     * 时间范围:同一天只显示时分秒(17:21:00~17:24:00),
+     * 时间范围:同一天只显示时分秒(17:21:00~17:21:30),
      * 跨天则两端都带日期(12月23日 23:50:00~12月24日 00:20:00)。
      */
     fun range(startMs: Long, endMs: Long): String {
@@ -32,8 +27,19 @@ object StatsFormat {
         }
     }
 
-    private fun dateTime(t: ZonedDateTime): String =
-        "${t.monthValue}月${t.dayOfMonth}日 ${t.format(timeFmt)}"
+    private fun dateTime(t: ZonedDateTime): String = "${datePart(t.toLocalDate(), t.year)} ${t.format(timeFmt)}"
+
+    /**
+     * 日期标签:12月23日 周二。不是今年的日期前面带年份;今天的那组加一句“今天”。
+     */
+    fun dayLabel(date: LocalDate, today: LocalDate = LocalDate.now(zone)): String {
+        val label = "${datePart(date, today.year)} ${WEEKDAYS[date.dayOfWeek.value - 1]}"
+        return if (date == today) "$label · 今天" else label
+    }
+
+    private fun datePart(date: LocalDate, referenceYear: Int): String =
+        if (date.year == referenceYear) "${date.monthValue}月${date.dayOfMonth}日"
+        else "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
 
     /** 时长:不足 1 分钟显示秒,否则分(+秒),超过 1 小时显示小时(+分) */
     fun duration(ms: Long): String {
