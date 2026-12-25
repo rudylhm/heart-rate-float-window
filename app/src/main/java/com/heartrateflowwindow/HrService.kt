@@ -164,19 +164,22 @@ class HrService : Service() {
     }
 
     /**
-     * “回到 App”用的启动意图:和点桌面图标发的一模一样 —— MAIN + LAUNCHER + 指向主界面 + NEW_TASK。
+     * “回到 App”用的启动意图:MAIN + LAUNCHER + 指向主界面 + NEW_TASK + RESET_TASK_IF_NEEDED。
      * 浮窗的「打开应用」和通知栏的点击共用它。
      *
-     * 为什么必须长这样:系统判断“是切回已有任务,还是在上面再开一个主界面”,只看一件事 ——
-     * **任务最初的启动意图**和这次的意图在 action / category 上是否一致。一致就只把任务切到前台
-     * (上面叠着统计页的话统计页原样保留);不一致就会再开一个主界面,越点越多。
-     * 桌面图标建的任务,最初的意图正是 MAIN + LAUNCHER + 主界面,所以和这里一致。
+     * 它的 action / category / 目标页面和点桌面图标发的一致(系统比较时认为相等)。
+     * 为什么必须这样:系统判断“是切回已有任务,还是在上面再开一个主界面”,只看一件事 ——
+     * **任务最初的启动意图**和这次的意图是否相等(比较 action / category / data / type;
+     * 目标页面和包名会被归一化,不参与)。相等就只把任务切到前台(上面叠着统计页的话统计页原样保留);
+     * 不相等就会再开一个主界面,越点越多。
+     * 桌面图标建的任务,最初的意图正是 MAIN + LAUNCHER + 主界面,所以和这里相等。
      * 反之,裸的 `Intent(this, MainActivity::class.java)`(没有 action / category)既会在已有任务上叠主界面,
      * 它自己建起来的任务又会反过来让别的入口也叠 —— 所以本 App 内部一律用这一个意图,不要各写各的。
      *
-     * [Intent.FLAG_ACTIVITY_NEW_TASK]:从 Service / 通知启动没有来源任务,必须带。
-     * [Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED]:桌面图标启动时系统会带的标记,这里保持一致;
-     * 它只会关闭声明了“回到任务时自动关闭”的页面(本 App 没有),对叠不叠没有影响。
+     * [Intent.FLAG_ACTIVITY_NEW_TASK]:从 Service 直接启动必须带(没有来源任务,不带会被系统拒绝);
+     * 从通知启动时系统会自动补上,这里一并带上,少一条告警。
+     * [Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED]:桌面图标启动时系统会带的标记,这里保持一致。
+     * 它只影响声明了“回到任务时自动关闭 / 可被迁移”的页面,本 App 都没有 —— 对叠不叠没有影响。
      *
      * 注意不能“只给类别、不指定页面”:主界面的 intent-filter 里没有 CATEGORY_DEFAULT,系统会直接报
      * ActivityNotFoundException(真机实测)。
