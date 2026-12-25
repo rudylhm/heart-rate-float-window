@@ -168,12 +168,16 @@ class HrService : Service() {
      * 启动后浮窗保持原样(不会自动收起)。
      */
     private fun openApp() {
-        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 从 Service 启动 Activity 必须带这个
         try {
+            val intent = packageManager.getLaunchIntentForPackage(packageName)
+            if (intent == null) { // 理论上不会发生(启动 Activity 一直都在);真发生了也要留痕,免得点了一点反应都没有
+                Log.w(TAG, "找不到启动 Activity,无法打开 App")
+                return
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 拿到的启动意图已带这个;显式保证 Service 这种没有来源任务的启动
             startActivity(intent)
         } catch (e: Exception) {
-            Log.w(TAG, "打开主界面失败", e)
+            Log.w(TAG, "打开 App 失败", e)
         }
     }
 
