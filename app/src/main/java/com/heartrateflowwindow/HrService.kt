@@ -164,24 +164,36 @@ class HrService : Service() {
     }
 
     /**
-     * 浮窗上的「打开应用」:和点桌面图标一样,把 App 已有的任务切到前台 —— 之前停在哪个页面就回到哪个页面
-     * (上面叠着统计页的话统计页也还在)。启动后浮窗保持原样(不会自动收起)。
+     * “回到 App”用的启动意图:和点桌面图标发的一模一样 —— MAIN + LAUNCHER + 指向主界面 + NEW_TASK。
+     * 浮窗的「打开应用」和通知栏的点击共用它。
      *
-     * 用 [PackageManager.getLaunchIntentForPackage] 拿“启动入口意图”(MAIN + LAUNCHER + 指向主界面 + NEW_TASK),
-     * 再补上 [Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED]:这是 Launcher 启动应用时都会带的标记,
-     * 告诉系统“任务已经在的话就回到它,不要重置”。
+     * 为什么必须长这样:系统判断“是切回已有任务,还是在上面再开一个主界面”,只看一件事 ——
+     * **任务最初的启动意图**和这次的意图在 action / category 上是否一致。一致就只把任务切到前台
+     * (上面叠着统计页的话统计页原样保留);不一致就会再开一个主界面,越点越多。
+     * 桌面图标建的任务,最初的意图正是 MAIN + LAUNCHER + 主界面,所以和这里一致。
+     * 反之,裸的 `Intent(this, MainActivity::class.java)`(没有 action / category)既会在已有任务上叠主界面,
+     * 它自己建起来的任务又会反过来让别的入口也叠 —— 所以本 App 内部一律用这一个意图,不要各写各的。
      *
-     * 注意不能用“只给类别、不指定页面”的意图:系统会直接报 ActivityNotFoundException(真机实测)。
+     * [Intent.FLAG_ACTIVITY_NEW_TASK]:从 Service / 通知启动没有来源任务,必须带。
+     * [Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED]:桌面图标启动时系统会带的标记,这里保持一致;
+     * 它只会关闭声明了“回到任务时自动关闭”的页面(本 App 没有),对叠不叠没有影响。
+     *
+     * 注意不能“只给类别、不指定页面”:主界面的 intent-filter 里没有 CATEGORY_DEFAULT,系统会直接报
+     * ActivityNotFoundException(真机实测)。
+     */
+    private fun launchIntent(): Intent =
+        Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClass(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+
+    /**
+     * 浮窗上的「打开应用」:把 App 已有的任务切到前台 —— 之前停在哪个页面就回到哪个页面。
+     * 启动后浮窗保持原样(不会自动收起)。
      */
     private fun openApp() {
         try {
-            val intent = packageManager.getLaunchIntentForPackage(packageName)
-            if (intent == null) { // 理论上不会发生(启动 Activity 一直都在);真发生了也要留痕,免得点了一点反应都没有
-                Log.w(TAG, "找不到启动 Activity,无法打开 App")
-                return
-            }
-            intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            startActivity(intent)
+            startActivity(launchIntent())
         } catch (e: Exception) {
             Log.w(TAG, "打开 App 失败", e)
         }
@@ -262,9 +274,10 @@ class HrService : Service() {
             Intent(this, HrService::class.java).setAction(ACTION_RESET),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // 和浮窗「打开应用」共用同一个意图:否则点通知会在已有任务上再叠一个主界面
         val openPI = PendingIntent.getActivity(
             this, 2,
-            Intent(this, MainActivity::class.java),
+            launchIntent(),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val title = notifTitle(s)
