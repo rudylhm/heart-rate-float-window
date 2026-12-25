@@ -164,8 +164,14 @@ class HrService : Service() {
     }
 
     /**
-     * 浮窗上的「打开应用」:和点桌面图标一样,把已有的任务切到前台(之前停在哪个页面就回到哪个页面)。
-     * 启动后浮窗保持原样(不会自动收起)。
+     * 浮窗上的「打开应用」:和点桌面图标一样,把 App 已有的任务切到前台 —— 之前停在哪个页面就回到哪个页面
+     * (上面叠着统计页的话统计页也还在)。启动后浮窗保持原样(不会自动收起)。
+     *
+     * 用 [PackageManager.getLaunchIntentForPackage] 拿“启动入口意图”(MAIN + LAUNCHER + 指向主界面 + NEW_TASK),
+     * 再补上 [Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED]:这是 Launcher 启动应用时都会带的标记,
+     * 告诉系统“任务已经在的话就回到它,不要重置”。
+     *
+     * 注意不能用“只给类别、不指定页面”的意图:系统会直接报 ActivityNotFoundException(真机实测)。
      */
     private fun openApp() {
         try {
@@ -174,7 +180,7 @@ class HrService : Service() {
                 Log.w(TAG, "找不到启动 Activity,无法打开 App")
                 return
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 拿到的启动意图已带这个;显式保证 Service 这种没有来源任务的启动
+            intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             startActivity(intent)
         } catch (e: Exception) {
             Log.w(TAG, "打开 App 失败", e)
