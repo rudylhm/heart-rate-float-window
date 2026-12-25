@@ -21,7 +21,7 @@ import kotlin.math.abs
 
 /**
  * 悬浮窗:收起态=半透明胶囊只显示实时心率(按区间变色);
- * 点按展开 avg/max/min + 区名 + 重置;拖动可挪位置并记住;
+ * 点按展开 avg/max/min + 区名 + 打开应用/重置/退出;拖动可挪位置并记住;
  * 位移超过 touchSlop 判定为拖动,否则判定为点按。
  */
 @SuppressLint("ClickableViewAccessibility")
@@ -30,6 +30,7 @@ class HrOverlayController(
     private val prefs: Prefs,
     private val onReset: () -> Unit,
     private val onExit: () -> Unit,
+    private val onOpen: () -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var root: View? = null
@@ -63,6 +64,7 @@ class HrOverlayController(
         avgText = v.findViewById(R.id.avgText)
         maxText = v.findViewById(R.id.maxText)
         minText = v.findViewById(R.id.minText)
+        v.findViewById<Button>(R.id.openBtn).setOnClickListener { onOpen() }
         v.findViewById<Button>(R.id.resetBtn).setOnClickListener { onReset() }
         v.findViewById<Button>(R.id.exitBtn).setOnClickListener { onExit() }
 

@@ -105,6 +105,7 @@ class HrService : Service() {
                 publish(forceNotification = true)
             },
             onExit = { shutdown() }, // 浮窗上的退出按钮:关浮窗、断连、撤通知、停服务
+            onOpen = { openApp() }, // 浮窗上的「打开应用」:把 App 切到前台
         )
         ble = HrBleClient(this, object : HrBleClient.Listener {
             override fun onConnectionStateChanged(state: ConnState, deviceName: String?) {
@@ -160,6 +161,20 @@ class HrService : Service() {
             ACTION_STOP -> shutdown()
         }
         return START_STICKY // 被系统回收后自动重启继续记录(强停除外)
+    }
+
+    /**
+     * 浮窗上的「打开应用」:和点桌面图标一样,把已有的任务切到前台(之前停在哪个页面就回到哪个页面)。
+     * 启动后浮窗保持原样(不会自动收起)。
+     */
+    private fun openApp() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 从 Service 启动 Activity 必须带这个
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "打开主界面失败", e)
+        }
     }
 
     private fun shutdown() {

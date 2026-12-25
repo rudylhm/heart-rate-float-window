@@ -135,6 +135,16 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/openBtn"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="36dp"
+            android:textSize="13sp"
+            android:text="@string/btn_open_app" />
+
+        <Button
             android:id="@+id/resetBtn"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
